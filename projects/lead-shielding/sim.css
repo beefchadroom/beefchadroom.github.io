@@ -81,3 +81,6 @@ dialog.pop button.bin { border: none; background: none; padding: 2px; color: #55
 dialog.pop button.bin:hover { color: #000; }
 #fixlo, #fixhi { width: 4em; }
 #mus { display: contents; }
+#physics p.vm { margin: .2rem 0 .8rem; font-size: 14px; }
+#physics p.vm a { color: #555; }
+#physics .more { border-left: 2px solid #ddd; padding-left: 10px; margin-bottom: 1rem; }

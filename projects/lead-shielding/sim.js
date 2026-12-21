@@ -521,6 +521,13 @@ document.querySelectorAll("#physics .t, #physics [data-t]").forEach(el => {
   el.addEventListener("mouseenter", () => { hovered = el; relight(); });
   el.addEventListener("mouseleave", () => { hovered = null; relight(); });
 });
+// "view more": the fuller explanation of a section
+document.querySelectorAll("#physics p.vm a").forEach(a => a.addEventListener("click", e => {
+  e.preventDefault();
+  const m = a.parentElement.nextElementSibling;
+  m.hidden = !m.hidden;
+  a.textContent = m.hidden ? "view more" : "view less";
+}));
 // in-depth sections: a phrase in the text and its part of the formula light up together
 for (const sec of document.querySelectorAll("#physics .sec")) {
   const els = [...sec.querySelectorAll(".sy")], key = el => [...el.classList].find(c => c.startsWith("sy-"));
