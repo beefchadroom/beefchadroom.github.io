@@ -84,8 +84,8 @@ function refineLater() {
     draw();
   }, 40);
 }
-// Third stage: once nothing changes, an ultra-fine result is computed in background workers (start slabs shared
-// between them) and replaces the fine one when it is finished.
+// Third stage: once nothing changes, ultra-fine results are computed in background workers (one depth dose per
+// worker at a time) and replace the fine ones as they come in.
 const best = (E, st, ssd = GEO.ssd) => (ddReady(E, st, ssd, GEO.parallel, "ultra") ? "ultra" : ddReady(E, st, ssd, GEO.parallel, true) || undefined);
 const NW = typeof Worker === "function" ? Math.min(Math.max((navigator.hardwareConcurrency || 4) - 1, 1), 8) : 0;
 let pool = [], job = 0, ultraTimer = null, running = "";
@@ -107,23 +107,20 @@ function runUltra() {
   const key = JSON.stringify([todo, GEO.parallel]);
   if (!todo.length || (pool.length && key === running)) return;
   stopUltra();  // an older run is no longer needed
-  const id = job; running = key;
-  pool = Array.from({ length: NW }, () => new Worker("dd-worker.js"));
-  (async () => {
-    for (const [E, st, ssd] of todo) {
-      const parts = await Promise.all(pool.map((w, k) => new Promise(res => {
-        w.onmessage = e => res(e.data.lat);
-        w.postMessage({ id, E, st, ssd, parallel: GEO.parallel, part: [k, NW] });
-      })));
+  const id = job, parallel = GEO.parallel; running = key;
+  pool = Array.from({ length: Math.min(NW, todo.length) }, () => new Worker("dd-worker.js"));
+  let next = 0, done = 0;
+  const feed = w => {
+    if (next >= todo.length) return;
+    const [E, st, ssd] = todo[next++];
+    w.onmessage = e => {
       if (id !== job) return;
-      const lat = parts[0];
-      for (const l of parts.slice(1)) l.forEach((a, c) => { for (let i = 0; i < a.length; i++) lat[c][i] += a[i]; });
-      depthDose(E, st, ssd, GEO.parallel, "ultra", { lat });
-    }
-    if (id !== job) return;
-    stopUltra();
-    draw();
-  })();
+      ddStore(E, st, ssd, parallel, "ultra", e.data.r);
+      if (++done === todo.length) { stopUltra(); draw(); } else feed(w);
+    };
+    w.postMessage({ id, E, st, ssd, parallel });
+  };
+  pool.forEach(feed);
 }
 const fineReady = E => ddReady(E, stack(), GEO.ssd, GEO.parallel, true);
 const isCoarse = () => S.electrons && (dragging || !S.Es.every(fineReady));
@@ -345,6 +342,7 @@ function draw() {
   ["a", "b", "c"].forEach((k, i) => { if (document.activeElement !== $(k)) $(k).value = S.d[i].toFixed(1); });
   S.mats.forEach((m, i) => { if (document.activeElement !== $(`m${i}`)) $(`m${i}`).value = m; });
   document.querySelectorAll("#energy input").forEach(b => (b.checked = S.Es.includes(+b.value)));
+  benefitGraph();
 }
 
 function wire(bar) {
@@ -488,6 +486,28 @@ document.querySelector(".scale").addEventListener("dblclick", () => { fillLevels
 $("scalepop").querySelector(".close").addEventListener("click", () => $("scalepop").close());
 $("scalepop").addEventListener("click", e => { if (e.target === $("scalepop")) $("scalepop").close(); });
 
+// lead benefit graph: lead thickness above which the dose right behind the lead is below all-water (benefit.js)
+function benefitGraph() {
+  const B = BENEFIT, X0 = 46, X1 = 405, Y0 = 262, Y1 = 12, ax = 20;
+  const tmax = Math.ceil(Math.max(...Object.values(B.t).flat()) * 2) / 2;
+  const x = a => X0 + (X1 - X0) * a / ax, y = t => Y0 - (Y0 - Y1) * t / tmax;
+  const step = tmax > 2 ? 1 : 0.5, dash = { 6: "", 10: "6 3", 15: "2 3" };
+  let s = `<g stroke="#000" fill="none"><path d="M${X0} ${Y1}V${Y0}H${X1}"/>`;
+  for (let a = 0; a <= ax; a += 5) s += `<path d="M${x(a)} ${Y0}v4"/>`;
+  for (let t = 0; t <= tmax + 1e-9; t += step) s += `<path d="M${X0} ${y(t)}h-4"/>`;
+  for (const E in B.t) s += `<path stroke-width="1.6" stroke-dasharray="${dash[E] ?? ""}" d="M${B.a.map((a, i) => `${x(a).toFixed(1)} ${y(B.t[E][i]).toFixed(1)}`).join("L")}"/>`;
+  s += `</g><g font-size="12" text-anchor="middle">`;
+  for (let a = 0; a <= ax; a += 5) s += `<text x="${x(a)}" y="${Y0 + 17}">${a}</text>`;
+  for (let t = 0; t <= tmax + 1e-9; t += step) s += `<text x="${X0 - 8}" y="${y(t) + 4}" text-anchor="end">${t}</text>`;
+  for (const E in B.t) s += `<text x="${X1}" y="${y(B.t[E].at(-1)) - 5}" text-anchor="end">${E} MeV</text>`;
+  s += `<text x="${(X0 + X1) / 2}" y="${Y0 + 34}">water before the lead / cm</text>`;
+  s += `<text transform="translate(12 ${(Y0 + Y1) / 2}) rotate(-90)">lead / cm</text></g>`;
+  if (S.mats.join() === "water,lead,water" && S.d[0] <= ax && S.d[1] <= tmax) s += `<circle cx="${x(S.d[0])}" cy="${y(S.d[1])}" r="4"/>`;
+  $("bengraph").innerHTML = s;
+}
+$("benlink").addEventListener("click", e => { e.preventDefault(); $("benpop").showModal(); });
+$("benpop").querySelector(".close").addEventListener("click", () => $("benpop").close());
+$("benpop").addEventListener("click", e => { if (e.target === $("benpop")) $("benpop").close(); });
 $("srclink").addEventListener("click", e => { e.preventDefault(); $("srcpop").showModal(); });
 $("srcpop").querySelector(".close").addEventListener("click", () => $("srcpop").close());
 $("srcpop").addEventListener("click", e => { if (e.target === $("srcpop")) $("srcpop").close(); });

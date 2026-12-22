@@ -1,0 +1,3 @@
+// lead thickness (cm) from which the dose in the first 1 mm behind the lead is below the all-water dose, per water
+// depth a before the lead; written by calc/lead_benefit.mjs (full model, central axis, SSD 100 cm, 10 cm water after)
+var BENEFIT = {"a":[0,0.25,0.5,0.75,1,1.5,2,2.5,3,4,5,6,8,10,12,15,20],"t":{"6":[1.264,1.129,1,0.886,0.785,0.633,0.573,0.571,0.571,0.571,0.571,0.571,0.571,0.572,0.572,0.573,0.576],"10":[1.974,1.866,1.766,1.671,1.582,1.433,1.314,1.232,1.195,1.185,1.187,1.187,1.188,1.19,1.19,1.191,1.194],"15":[2.414,2.323,2.238,2.155,2.078,1.934,1.81,1.7,1.608,1.483,1.435,1.429,1.43,1.431,1.433,1.435,1.438]}};

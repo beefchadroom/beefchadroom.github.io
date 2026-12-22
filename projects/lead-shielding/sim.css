@@ -37,6 +37,8 @@ input[type=text], .name select, .specs select { appearance: none; -webkit-appear
 .ballsym { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #000; vertical-align: middle; margin: 0 1px; }
 .panel { display: flex; gap: 3rem; flex-wrap: wrap; margin: 2rem 5.5rem 0; }
 .panel fieldset { border: 0; padding: 0; margin: 0; }
+.panel .ben { margin-left: auto; }
+.panel .ben svg { display: block; width: 360px; height: auto; }
 .panel legend { font-weight: bold; padding: 0; }
 .panel label { display: block; }
 .hdim { position: absolute; bottom: 2px; height: 2px; background: #000; }
