@@ -11,18 +11,76 @@ function sCol(m, T) {
   const L = Math.log((t * t * (t + 2)) / (2 * (M.I * 1e-6 / ME) ** 2)) + F - delta;
   return 2 * Math.PI * RE * RE * ME * NA * M.ZA / b2 * L;
 }
-// radiative stopping power from the ratio S_rad/S_col = Z T / 800 MeV (Attix)
-const sRad = (m, T) => sCol(m, T) * T * MAT[m].Zrad / 800;
+// radiative stopping power (table, log-log)
+function sRad(m, T) {
+  const { T: a, S } = MAT[m].srad; let i = 0; while (i < a.length - 2 && T > a[i + 1]) i++;
+  return S[i] * (T / a[i]) ** (Math.log(S[i + 1] / S[i]) / Math.log(a[i + 1] / a[i]));
+}
+// nuclear photoeffect, cm2/g: giant dipole resonance; not contained in the NIST coefficients
+function nuclear(m, E) {
+  const g = MAT[m].gdr;
+  if (!g || E < g.min) return 0;
+  const s0 = 2 / Math.PI * g.s * 60 * g.Z * (g.A - g.Z) / g.A / g.G * 1e-27;  // peak, cm2
+  return NA / g.A * s0 / (1 + ((E * E - g.E * g.E) / (E * g.G)) ** 2);
+}
+const muTot = (m, E) => MAT[m].mu[E] + nuclear(m, E);  // all photon interactions of the primary energies, cm2/g
 const sTot = (m, T) => sCol(m, T) + sRad(m, T);
 
 // multiple scattering: angular moments of the elastic cross section (screened Rutherford in Wentzel's form with
-// Moliere's screening parameter eta, Z(Z+1) for the atomic electrons, Mott spin factor 1 - beta^2 sin^2(theta/2)):
+// Moliere's screening parameter eta, Z(Z+1) for the atomic electrons, ratio of the exact Mott cross section to Rutherford):
 // G_l = n int (1 - P_l(cos theta)) dsigma/dOmega dOmega. After a path s the Legendre moments of the angular
 // distribution are <P_l> = exp(-G_l s) (Goudsmit-Saunderson); checked against single-collision paths (calc/).
 const ZOF = { H: 1, O: 8, Pb: 82 }, AOF = { H: 1.008, O: 15.999, Pb: 207.2 };
 const T_MIN = 0.01, T_MAX = 20;
 const LT = 80, LSTEPT = Math.log(T_MAX / T_MIN) / LT;  // log grid in T for the G_l tables
-function glMoments(m, T, L) {  // G_0 .. G_L per cm at energy T (Simpson in ln(1 - cos theta))
+// Mott scattering on a point nucleus: ratio to Rutherford, from the partial wave series of the Dirac equation (Mott 1929;
+// form of Sherman 1956). sign -1: electron, +1: positron. The series is summed after multiplying it three times by
+// (1 - cos theta), which makes it converge quickly.
+function lnGammaC(x, y) {  // ln Gamma(x + i y) (Stirling after shifting x above 9)
+  let re = 0, im = 0;
+  while (x < 9) { re -= Math.log(x * x + y * y) / 2; im -= Math.atan2(y, x); x += 1; }
+  const l = Math.log(x * x + y * y) / 2, a = Math.atan2(y, x), d = x * x + y * y, r1 = x / d, i1 = -y / d, r2 = r1 * r1 - i1 * i1, i2 = 2 * r1 * i1;
+  const c = [1 / 12, -1 / 360, 1 / 1260, -1 / 1680]; let pr = r1, pi = i1;
+  re += (x - 0.5) * l - y * a - x + Math.log(2 * Math.PI) / 2; im += (x - 0.5) * a + y * l - y;
+  for (const k of c) { re += k * pr; im += k * pi; [pr, pi] = [pr * r2 - pi * i2, pr * i2 + pi * r2]; }
+  return [re, im];
+}
+const MOTT = {}, MR = {};
+function mottSeries(Z, T, sign) {  // reduced coefficients for F1 and G1
+  const g = T / ME + 1, b = Math.sqrt(1 - 1 / (g * g)), q = -sign * ALPHA * Z / b, az = ALPHA * Z, K = 90, R = 3;
+  const D = Array.from({ length: K + 2 }, (_, k) => {
+    if (!k) return [0, 0];
+    const f = (r, ph) => { const [a, c] = lnGammaC(r, -q), [d, e] = lnGammaC(r + 1, q), m = Math.exp(a - d), p = c - e + ph; return [m * Math.cos(p), m * Math.sin(p)]; };
+    const rho = Math.sqrt(k * k - az * az), u = f(k, 0), v = f(rho, Math.PI * (k - rho));  // both times (-1)^k
+    return [u[0] - v[0], u[1] - v[1]];
+  });
+  // (-1)^k [k D_k + (k+1) D_k+1] with D_k = (-1)^k d_k
+  let F = [0, 1].map(c => Float64Array.from({ length: K + 1 }, (_, k) => k * D[k][c] - (k + 1) * D[k + 1][c]));
+  let G = [0, 1].map(c => Float64Array.from({ length: K + 1 }, (_, k) => k * k * D[k][c] + (k + 1) ** 2 * D[k + 1][c]));
+  const red = a => Float64Array.from({ length: a.length - 1 }, (_, k) => a[k] - (k + 1) / (2 * k + 3) * a[k + 1] - (k ? k / (2 * k - 1) * a[k - 1] : 0));
+  for (let r = 0; r < R; r++) { F = F.map(red); G = G.map(red); }
+  const [, g1] = lnGammaC(1, -q);
+  return { q, b, F, G, R, ph: 2 * g1 };
+}
+function mottRatio(Z, T, u, sign) {  // u = 1 - cos theta
+  const key = Z + "|" + T + "|" + sign, S = (MOTT[key] ??= mottSeries(Z, T, sign)), { q, b } = S, x = 1 - u, s2 = u / 2, c2 = 1 - s2;
+  const sum = A => { let p0 = 1, p1 = x, v = A[0] + A[1] * x; for (let k = 2; k < A.length; k++) { const p = ((2 * k - 1) * x * p1 - (k - 1) * p0) / k; p0 = p1; p1 = p; v += A[k] * p; } return v / u ** S.R; };
+  const a = q * Math.log(s2) + S.ph, F0 = [-Math.sin(a) / 2, Math.cos(a) / 2], G0 = [q * c2 / s2 * F0[1], -q * c2 / s2 * F0[0]];
+  const f = S.F.map(sum), h = S.G.map(sum), Fr = F0[0] - f[1] / 2, Fi = F0[1] + f[0] / 2, Gr = G0[0] - h[1] / 2, Gi = G0[1] + h[0] / 2;
+  const mott = q * q * (1 - b * b) * (Fr * Fr + Fi * Fi) / s2 + (Gr * Gr + Gi * Gi) / c2;  // times the reduced wave length squared
+  return mott / (q * q / (4 * s2 * s2));
+}
+// from a table in ln T and sqrt(u); s: -1 electrons, +1 positrons
+function mott(Z, T, u, s) {
+  const NT = 24, NU = 48, L0 = Math.log(T_MIN), LH = (Math.log(T_MAX) - L0) / NT, t = (MR[Z + "|" + s] ??= Array.from({ length: NT + 1 }, (_, i) =>
+    Float64Array.from({ length: NU + 1 }, (_, j) => { const r = 0.06 + (Math.SQRT2 - 0.062) * j / NU; return mottRatio(Z, Math.exp(L0 + i * LH), r * r, s); })));
+  const x = Math.min(Math.max((Math.log(T) - L0) / LH, 0), NT - 1e-9), i = x | 0, f = x - i, r = Math.sqrt(u), at = q => (1 - f) * t[i][q] + f * t[i + 1][q];
+  if (r < 0.06) return 1 + (at(0) - 1) * r / 0.06;  // small angles: linear towards Rutherford
+  const y = Math.min((r - 0.06) / (Math.SQRT2 - 0.062) * NU, NU - 1e-9), j = y | 0;
+  return at(j) + (y - j) * (at(j + 1) - at(j));
+}
+
+function glMoments(m, T, L, s = -1) {  // G_0 .. G_L per cm at energy T (Simpson in ln(1 - cos theta))
   const tau = T / ME, pbc = T * (T + 2 * ME) / (T + ME), b2 = 1 - 1 / (tau + 1) ** 2, G = new Float64Array(L + 1);
   for (const [el, w] of Object.entries(MAT[m].comp)) {
     const Z = ZOF[el], az = ALPHA * Z;
@@ -31,7 +89,7 @@ function glMoments(m, T, L) {  // G_0 .. G_L per cm at energy T (Simpson in ln(1
     const n = 600, t0 = Math.log(1e-14), h = (Math.log(2) - t0) / n;
     for (let i = 0; i <= n; i++) {
       const u = Math.exp(t0 + i * h), mu = 1 - u;
-      const f = pre * (1 - b2 * u / 2) / (u + 2 * eta) ** 2 * u * (i === 0 || i === n ? 1 : i % 2 ? 4 : 2) * h / 3;
+      const f = pre * mott(Z, T, u, s) / (u + 2 * eta) ** 2 * u * (i === 0 || i === n ? 1 : i % 2 ? 4 : 2) * h / 3;
       let p0 = 1, p1 = mu;
       if (L >= 1) G[1] += f * (1 - p1);
       for (let l = 2; l <= L; l++) { const p2 = ((2 * l - 1) * mu * p1 - (l - 1) * p0) / l; p0 = p1; p1 = p2; G[l] += f * (1 - p2); }
@@ -40,15 +98,15 @@ function glMoments(m, T, L) {  // G_0 .. G_L per cm at energy T (Simpson in ln(1
   return G;
 }
 const GLT = {};
-function glTable(m, L) {  // G_l on the log-T grid: row i = T_MIN e^(i LSTEPT)
-  const key = m + "|" + L;
+function glTable(m, L, s) {  // G_l on the log-T grid: row i = T_MIN e^(i LSTEPT)
+  const key = m + "|" + L + "|" + s;
   if (GLT[key]) return GLT[key];
   const t = new Float64Array((LT + 1) * (L + 1));
-  for (let i = 0; i <= LT; i++) t.set(glMoments(m, T_MIN * Math.exp(i * LSTEPT), L), i * (L + 1));
+  for (let i = 0; i <= LT; i++) t.set(glMoments(m, T_MIN * Math.exp(i * LSTEPT), L, s), i * (L + 1));
   return (GLT[key] = t);
 }
-function glAt(m, L, T) {  // all G_l at T, interpolated linearly in ln G and ln T
-  const t = glTable(m, L), x = Math.min(Math.max(Math.log(T / T_MIN) / LSTEPT, 0), LT), i = Math.min(Math.floor(x), LT - 1), f = x - i;
+function glAt(m, L, T, s = -1) {  // all G_l at T, interpolated linearly in ln G and ln T
+  const t = glTable(m, L, s), x = Math.min(Math.max(Math.log(T / T_MIN) / LSTEPT, 0), LT), i = Math.min(Math.floor(x), LT - 1), f = x - i;
   const G = new Float64Array(L + 1);
   for (let l = 1; l <= L; l++) G[l] = Math.exp((1 - f) * Math.log(t[i * (L + 1) + l]) + f * Math.log(t[(i + 1) * (L + 1) + l]));
   return G;
@@ -78,7 +136,7 @@ function gaussLegendre(n) {
 // Gauss-Legendre directions, exact for the mean cosine); hard collisions (u > u_c) as jumps between the direction
 // bins, from the cross section itself with the azimuth integrated. Rows sum to zero, off-diagonals are >= 0.
 const UC = 1;  // u_c in units of the width of the most forward bin
-function rateMatrix(m, T, n) {
+function rateMatrix(m, T, n, s) {
   const { x, w } = gaussLegendre(n), A = new Float64Array(n * n), uc = UC * w[n - 1] / 2;
   const edge = new Float64Array(n + 1); edge[0] = -1;
   for (let j = 0; j < n; j++) edge[j + 1] = edge[j] + w[j];
@@ -90,7 +148,7 @@ function rateMatrix(m, T, n) {
     const Z = ZOF[el], az = ALPHA * Z;
     const eta = 0.25 * (ALPHA * Z ** (1 / 3) / 0.885) ** 2 / (tau * (tau + 2)) * (1.13 + 3.76 * az * az / b2);
     const pre = MAT[m].rho * wt * NA / AOF[el] * 2 * Math.PI * Z * (Z + 1) * RE * RE * (ME / pbc) ** 2;
-    const ds = u => pre * (1 - b2 * u / 2) / (u + 2 * eta) ** 2;  // rate per du
+    const ds = u => pre * mott(Z, T, u, s) / (u + 2 * eta) ** 2;  // rate per du
     let t0 = Math.log(1e-14), h = (Math.log(uc) - t0) / 400;
     for (let i = 0; i <= 400; i++) { const u = Math.exp(t0 + i * h); g1s += ds(u) * u * u * (i === 0 || i === 400 ? 1 : i % 2 ? 4 : 2) * h / 3; }
     t0 = Math.log(uc); h = (Math.log(2) - t0) / NU;
@@ -124,17 +182,17 @@ function rateMatrix(m, T, n) {
   // (weights w (1 + mu)) decays exactly with G_1
   let num = 0, den = 0;
   for (let i = 0; i < n; i++) { const ni = w[i] * (1 + x[i]); den += ni * x[i]; for (let j = 0; j < n; j++) num += ni * A[i * n + j] * x[j]; }
-  const k = -glAt(m, 1, T)[1] * den / num;
+  const k = -glAt(m, 1, T, s)[1] * den / num;
   for (let q = 0; q < n * n; q++) A[q] *= k;
   return A;
 }
 // the rates on the log-T grid of the G_l tables, interpolated in ln A and ln T (off-diagonals), rows re-closed and
 // G_1 matched again at the energy asked for
 const RATES = {};
-function rateAt(m, T, n) {
-  const key = m + "|" + n;
+function rateAt(m, T, n, s = -1) {
+  const key = m + "|" + n + "|" + s;
   const LR = LT / 2, step = 2 * LSTEPT;  // every second energy of the G_l grid
-  const tab = RATES[key] ??= Array.from({ length: LR + 1 }, (_, i) => rateMatrix(m, T_MIN * Math.exp(i * step), n));
+  const tab = RATES[key] ??= Array.from({ length: LR + 1 }, (_, i) => rateMatrix(m, T_MIN * Math.exp(i * step), n, s));
   const xg = Math.min(Math.max(Math.log(T / T_MIN) / step, 0), LR), i = Math.min(Math.floor(xg), LR - 1), f = xg - i;
   const A0 = tab[i], A1 = tab[i + 1], A = new Float64Array(n * n), { x, w } = gaussLegendre(n);
   for (let r = 0; r < n; r++) {
@@ -148,7 +206,7 @@ function rateAt(m, T, n) {
   }
   let num = 0, den = 0;
   for (let r = 0; r < n; r++) { const nr = w[r] * (1 + x[r]); den += nr * x[r]; for (let c = 0; c < n; c++) num += nr * A[r * n + c] * x[c]; }
-  const k = -glAt(m, 1, T)[1] * den / num;
+  const k = -glAt(m, 1, T, s)[1] * den / num;
   for (let q = 0; q < n * n; q++) A[q] *= k;
   return A;
 }
@@ -211,15 +269,82 @@ function mollerDiff(T, e) {  // d sigma / d eps per atomic electron, cm2 (eps = 
   const t = T / ME, g = t + 1, b2 = 1 - 1 / (g * g), x = t / g, c = (2 * t + 1) / (g * g);
   return 2 * Math.PI * RE * RE * ME / (b2 * T) * (1 / (e * e) + 1 / (1 - e) ** 2 + x * x - c / (e * (1 - e)));
 }
+// bremsstrahlung spectrum: k d sigma / d k in units Z^2 alpha re^2, total energies in units of m c^2
+function betheHeitlerBr(E0, k, Z) {  // Bethe-Heitler with the Elwert factor: electrons below 2 MeV
+  const E = E0 - k, p0 = Math.sqrt(E0 * E0 - 1), p = Math.sqrt(E * E - 1);
+  if (!(p > 1e-4)) return 0;
+  const e0 = 2 * Math.log(E0 + p0), e = 2 * Math.log(E + p), L = 2 * Math.log((E0 * E + p0 * p - 1) / k), b0 = p0 / E0, b = p / E, x = 2 * Math.PI * ALPHA * Z;
+  const f = p / p0 * (4 / 3 - 2 * E0 * E * (p * p + p0 * p0) / (p0 * p0 * p * p) + e0 * E / p0 ** 3 + e * E0 / p ** 3 - e * e0 / (p * p0)
+    + L * (8 * E0 * E / (3 * p0 * p) + k * k * (E0 * E0 * E * E + p0 * p0 * p * p) / (p0 * p) ** 3 + k / (2 * p0 * p) * ((E0 * E + p0 * p0) / p0 ** 3 * e0 - (E0 * E + p * p) / p ** 3 * e + 2 * k * E0 * E / (p * p * p0 * p0))));
+  return Math.max(f, 0) * b0 / b * (1 - Math.exp(-x / b0)) / (1 - Math.exp(-x / b));
+}
+function schiff(E0, k, Z) {  // with screening: electrons above 2 MeV
+  const E = E0 - k; if (E < 1) return 0;
+  const c = Math.cbrt(Z) / 111, b = 2 * E0 * E * c / k, M = (k / (2 * E0 * E)) ** 2 + c * c, r = E / E0, a = Math.atan(b);
+  return Math.max(2 * ((1 + r * r - 2 / 3 * r) * (1 - Math.log(M) - 2 / b * a) + r * (2 / (b * b) * Math.log(1 + b * b) + 4 * (2 - b * b) / (3 * b ** 3) * a - 8 / (3 * b * b) + 2 / 9)), 0);
+}
+// k d sigma / d k of material m for an electron of energy T, up to a constant
+function bremShape(m, T, k) {
+  let f = 0;
+  for (const [el, w] of Object.entries(MAT[m].comp)) { const Z = ZOF[el]; f += w / AOF[el] * Z * (Z + 1) * (T < 2 ? betheHeitlerBr : schiff)(T / ME + 1, k / ME, Z); }
+  return f;
+}
+// photons above EC T are single events (hard bremsstrahlung): NB bins of k / T, each with its share of S_rad and
+// its mean k / T; soft: the share below
+const NB = 6, HB = {};
+function bremBins(m, T) {
+  const n = 60, bins = Array.from({ length: NB }, () => [0, 0]); let soft = 0, all = 0;
+  for (let i = 0; i < n; i++) {
+    const e = (i + 0.5) / n, f = bremShape(m, T, e * T); all += f;
+    if (e < EC) { soft += f; continue; }
+    const b = Math.min(Math.floor(NB * Math.log(e / EC) / Math.log(1 / EC)), NB - 1); bins[b][0] += f; bins[b][1] += f / e;
+  }
+  return { soft: soft / all, bins: bins.filter(b => b[0] > 0).map(([w, c]) => ({ w: w / all, eps: w / c })) };
+}
+const softRad = (m, T) => {  // soft share of S_rad, on a coarse grid in ln T
+  const t = (HB[m] ??= Array.from({ length: 41 }, (_, i) => bremBins(m, T_MIN * (T_MAX / T_MIN) ** (i / 40)).soft)), x = Math.min(Math.max(Math.log(T / T_MIN) / Math.log(T_MAX / T_MIN) * 40, 0), 39.999), i = x | 0;
+  return t[i] + (x - i) * (t[i + 1] - t[i]);
+};
+// ---- positrons (s = +1) against electrons (s = -1) ----
+// collision stopping power: the term F of ICRU 37 for positrons instead of electrons
+function sColP(m, T) {
+  const t = T / ME, b2 = 1 - 1 / (t + 1) ** 2, y = 1 / (t + 2);
+  const Fe = 1 - b2 + (t * t / 8 - (2 * t + 1) * Math.LN2) / ((t + 1) ** 2), Fp = 2 * Math.LN2 - b2 / 12 * (23 + 14 * y + 10 * y * y + 4 * y ** 3);
+  return sCol(m, T) + 2 * Math.PI * RE * RE * ME * NA * MAT[m].ZA / b2 * (Fp - Fe);
+}
+// Bhabha cross section: a positron can give an electron up to its whole energy
+function bhabhaDiff(T, e) {
+  const t = T / ME, b2 = 1 - 1 / (t + 1) ** 2, y = 1 / (t + 2), q = 1 - 2 * y, B1 = 2 - y * y, B2 = q * (3 + y * y), B4 = q ** 3, B3 = q * q + B4;
+  return 2 * Math.PI * RE * RE * ME / (b2 * T) * (1 / (e * e) - b2 * (B1 / e - B2 + B3 * e - B4 * e * e));
+}
+// loss in collisions above EC T, MeV cm2/g (Simpson in ln eps)
+function bhabhaHard(m, T) {
+  const n = 60, h = Math.log(1 / EC) / n; let s = 0;
+  for (let i = 0; i <= n; i++) { const e = EC * Math.exp(i * h); s += (i === 0 || i === n ? 1 : i % 2 ? 4 : 2) * h / 3 * e * e * T * bhabhaDiff(T, e); }
+  return NA * MAT[m].ZA * s;
+}
+// radiative stopping power relative to electrons: a function of T / Z^2 (Kim et al. 1986; fit of the PENELOPE code to it,
+// within 8 % of the partial wave values quoted in NBSIR 82-2550A)
+function radP(m, T) {
+  let a = 0, b = 0;
+  for (const [el, w] of Object.entries(MAT[m].comp)) {
+    const Z = ZOF[el], t = Math.log(1 + 1e6 / (Z * Z) * T / ME), c = w / AOF[el] * Z * (Z + 1);
+    a += c * (1 - Math.exp(-1.2359e-1 * t + 6.1274e-2 * t ** 2 - 3.1516e-2 * t ** 3 + 7.7446e-3 * t ** 4 - 1.0595e-3 * t ** 5 + 7.0568e-5 * t ** 6 - 1.8080e-6 * t ** 7)); b += c;
+  }
+  return a / b;
+}
+const sRadOf = (m, T, s) => (s > 0 ? sRad(m, T) * radP(m, T) : sRad(m, T));
+const softCol = (m, T, s) => (s > 0 ? sColP(m, T) - bhabhaHard(m, T) : sRes(m, T, EC * T));  // collisions below EC T
+
 // range and collision fraction with the restricted (soft) loss only
 const TABR = {};
-function tablesRes(m, ec) {
-  const key = m + "|" + ec;
+function tablesRes(m, s = -1) {
+  const key = m + "|" + s;
   if (TABR[key]) return TABR[key];
-  const L = T => sRes(m, T, ec * T) + sRad(m, T), f = TG.map(T => T / L(T));
-  const R = [T_MIN / L(T_MIN) / 1.7];
+  const c = TG.map(T => softCol(m, T, s)), l = TG.map((T, i) => c[i] + sRadOf(m, T, s) * softRad(m, T)), f = TG.map((T, i) => T / l[i]);
+  const R = [T_MIN / l[0] / 1.7];
   for (let i = 1; i <= NG; i++) R.push(R[i - 1] + LOGSTEP / 2 * (f[i - 1] + f[i]));
-  return (TABR[key] = { R, frac: TG.map(T => sRes(m, T, ec * T) / L(T)) });
+  return (TABR[key] = { R, frac: c.map((v, i) => v / l[i]) });
 }
 function onGrid(a, T) {  // linear in ln T on the grid TG; below T_MIN a range falls like T
   if (T <= T_MIN) return a[0] * T / T_MIN;
@@ -259,6 +384,7 @@ function spectrum(m, E, kind, n = 48) {
       bins.push([T, w, 1]);
     }
   } else bins = [[E - MAT[m].B, 1, 1]];
+  if (!bins.some(b => b[1] > 0)) bins.forEach(b => (b[1] = 1));  // just above the pair threshold: energy shared evenly
   const sum = bins.reduce((s, b) => s + b[1], 0);
   return (SPEC[key] = bins.map(([T, w, c]) => [T, w / sum, c]));
 }
@@ -274,7 +400,7 @@ const DD = {};
 // slabs thin at every face (surface, material boundaries) where electrons build up or leave a layer, growing linearly
 // with the distance to the nearest face; dirs: number of directions, ratio: T_k+1 / T_k
 const GRID = {  // min, grow, max: slab sizes in cm of water; the three agree to 0.5 % rms (10 / 3 / 5 cm water / lead / water)
-  ultra: { min: 0.004, grow: 0.1, max: 0.05, dirs: 16, ratio: 0.97 },
+  ultra: { min: 0.004, grow: 0.1, max: 0.05, dirs: 32, ratio: 0.97 },
   fine: { min: 0.008, grow: 0.15, max: 0.08, dirs: 16, ratio: 0.94 },
   coarse: { min: 0.02, grow: 0.25, max: 0.15, dirs: 16, ratio: 0.92 },
 };
@@ -304,22 +430,35 @@ function ladder(g) {
   T.push(T_MIN);
   return (LADDER[g.ratio] = T);
 }
+// annihilation of a positron of energy T in flight, cm2 per electron (Dirac)
+function sigAnn(T) {
+  const g = T / ME + 1, q = Math.sqrt(g * g - 1);
+  return Math.PI * RE * RE / (g + 1) * ((g * g + 4 * g + 1) / (g * g - 1) * Math.log(g + q) - (g + 3) / q);
+}
 // per material: path (cm), soft collision fraction, hard-collision share and scattering transfer of each step
-function steps(m, g) {
-  const key = [m, g.ratio, g.dirs].join("|");
+function steps(m, g, sp = -1) {
+  const key = [m, g.ratio, g.dirs, sp].join("|");
   if (STEPS[key]) return STEPS[key];
   const T = ladder(g);
-  const out = { T, s: [], fc: [], K: [], c1: [], h: [], p: [] };
+  const out = { T, s: [], fc: [], sp, K: [], c1: [], h: [], p: [], a: [], b: [] };
   if (m) {
-    const rho = MAT[m].rho, tr = tablesRes(m, EC), H = hard(g).k;
+    const rho = MAT[m].rho, tr = tablesRes(m, sp), H = hard(g, sp).k;
     for (let k = 0; k < T.length - 1; k++) {
       out.s.push((onGrid(tr.R, T[k]) - onGrid(tr.R, T[k + 1])) / rho);
       out.fc.push(onGrid(tr.frac, Math.sqrt(T[k] * T[k + 1])));
-      out.p.push(1 - Math.exp(-rho * NA * MAT[m].ZA * H[k].sig * out.s[k]));  // share with a hard collision in step k
+      // hard events at level T_k, per cm: collisions, (positrons) annihilation in flight, bremsstrahlung with the level reached
+      const t = T[k], ev = [];
+      for (const { w, eps } of bremBins(m, t).bins) {
+        const r = sRadOf(m, t, sp) * w / (eps * t) * rho, Ep = t * (1 - eps);
+        if (Ep <= T_MIN) { ev.push({ r, k: eps * t, E: Ep, a: -1 }); continue; }
+        let a = 0; while (a < T.length - 2 && T[a + 1] >= Ep) a++;
+        ev.push({ r, k: eps * t, E: Ep, a, f: (Ep - T[a + 1]) / (T[a] - T[a + 1]) });
+      }
+      out.p.push(rho * NA * MAT[m].ZA * H[k].sig); out.a.push(sp > 0 ? rho * NA * MAT[m].ZA * sigAnn(t) : 0); out.b.push(ev);
     }
     for (let k = 0; k < T.length - 1; k++) {  // scattering before step k: second half of step k-1, first half of step k
       const h = ((k ? out.s[k - 1] : 0) + out.s[k]) / 2;
-      out.h.push(h); out.K.push(null); out.c1.push(Math.exp(-glAt(m, 1, T[k])[1] * h));  // c1: decay of the x u_x correlation
+      out.h.push(h); out.K.push(null); out.c1.push(Math.exp(-glAt(m, 1, T[k], sp)[1] * h));  // c1: decay of the x u_x correlation
     }
   }
   return (STEPS[key] = out);
@@ -337,24 +476,24 @@ function cone(n, i, ct) {
   }
   return out;
 }
-// per step k: hard collisions at T_k+1 in NE bins of eps (eps_c = EC .. 1/2; positrons are treated like electrons);
+// per level k: hard collisions at T_k in NE bins of eps (eps_c = EC .. 1/2, positrons .. 1);
 // each bin with its share of the cross section
 // and its mean eps; both products (primary T (1 - eps), delta T eps) split between the two nearest levels (mean
 // energy kept) and turned by the angles of the kinematics
-const NE = 6, EC = 0.05, HARD = {};
-function hard(g) {
-  const key = g.ratio + "|" + g.dirs;
+const EC = 0.05, HARD = {};
+function hard(g, sp = -1) {  // Moller up to 1/2 for electrons, Bhabha up to 1 for positrons
+  const key = g.ratio + "|" + g.dirs + "|" + sp, EX = sp > 0 ? 1 : 0.5, diff = sp > 0 ? bhabhaDiff : mollerDiff, NE = sp > 0 ? 9 : 6;
   if (HARD[key]) return HARD[key];
   const T = ladder(g), NK = T.length, Q = g.dirs, out = [];
   const lev = t => { let lo = 0, hi = NK - 1; while (hi - lo > 1) { const md = (lo + hi) >> 1; if (T[md] >= t) lo = md; else hi = md; } return lo; };
   let reach = 0;
   for (let k = 0; k < NK - 1; k++) {
-    const Tp = T[k + 1], Tm = Math.sqrt(T[k] * T[k + 1]), bins = [];
+    const Tm = T[k], Tp = Tm, bins = [];
     let sig = 0;
     for (let e = 0; e < NE; e++) {
-      const e0 = EC * (0.5 / EC) ** (e / NE), e1 = EC * (0.5 / EC) ** ((e + 1) / NE), nq = 40, h = Math.log(e1 / e0) / nq;
+      const e0 = EC * (EX / EC) ** (e / NE), e1 = EC * (EX / EC) ** ((e + 1) / NE), nq = 40, h = Math.log(e1 / e0) / nq;
       let s0 = 0, s1 = 0;
-      for (let q = 0; q <= nq; q++) { const ep = e0 * Math.exp(q * h), wq = (q === 0 || q === nq ? 1 : q % 2 ? 4 : 2) * h / 3 * ep * mollerDiff(Tm, ep); s0 += wq; s1 += wq * ep; }
+      for (let q = 0; q <= nq; q++) { const ep = e0 * Math.exp(q * h), wq = (q === 0 || q === nq ? 1 : q % 2 ? 4 : 2) * h / 3 * ep * diff(Tm, ep); s0 += wq; s1 += wq * ep; }
       sig += s0;
       const ep = s1 / s0, prod = [];
       for (const [Ep, ct] of [[Tp * (1 - ep), Math.sqrt((1 - ep) * (Tp + 2 * ME) / ((1 - ep) * Tp + 2 * ME))],
@@ -369,19 +508,24 @@ function hard(g) {
       bins.push({ s: s0, prod });
     }
     for (const b of bins) b.s /= sig;
-    out.push({ sig, bins });  // sig: cm2 per atomic electron, at the middle of the step
+    out.push({ sig, bins });  // sig: cm2 per atomic electron
   }
   return (HARD[key] = { k: out, reach });
 }
 function transfer(sm, m, g, k) {
-  if (!sm.K[k]) sm.K[k] = expm(rateAt(m, sm.T[k], g.dirs), sm.h[k], g.dirs);
+  if (!sm.K[k]) sm.K[k] = expm(rateAt(m, sm.T[k], g.dirs, sm.sp), sm.h[k], g.dirs);
   return sm.K[k];
 }
-function depthDose(E, st, ssd, parallel, fine = true) {
-  const key = JSON.stringify([E, st, ssd, parallel, fine]);
+// scat = { w, sad, H }: instead of the electrons of the primary photons, those of the scattered photons on the axis of
+// such a square beam (photons.js); prof then gives their lateral profile
+// depthSteps does it in short pieces (generator), so that a background worker can pause in between; depthDose runs them all
+const runAll = it => { let r; while (!(r = it.next()).done); return r.value; };
+const depthDose = (E, st, ssd, parallel, fine = true, scat) => runAll(depthSteps(E, st, ssd, parallel, fine, scat));
+function* depthSteps(E, st, ssd, parallel, fine = true, scat) {
+  const key = JSON.stringify([E, st, ssd, parallel, fine, scat]);
   if (DD[key]) return DD[key];
   if (Object.keys(DD).length > 300) for (const k in DD) delete DD[k];
-  const g = fine === "ultra" ? GRID.ultra : fine ? GRID.fine : GRID.coarse, edges = slabs(st, g), N = edges.length - 1;
+  const g = fine === "ultra" ? GRID.ultra : fine === true ? GRID.fine : GRID.coarse, edges = slabs(st, g), N = edges.length - 1;
   const mat = [], zc = [], dzA = [];
   let top = 0, k = 0;
   for (let i = 0; i < N; i++) {
@@ -393,12 +537,13 @@ function depthDose(E, st, ssd, parallel, fine = true) {
   const phi = [];
   let path = 0;
   for (let i = 0; i < N; i++) {
-    const mu = mat[i] ? MAT[mat[i]].rho * MAT[mat[i]].mu[E] : 0;
+    const mu = mat[i] ? MAT[mat[i]].rho * muTot(mat[i], E) : 0;
     phi.push(Math.exp(-(path + mu * dzA[i] / 2)) * (parallel ? 1 : (100 / (ssd + zc[i])) ** 2));
     path += mu * dzA[i];
   }
   const Q = g.dirs, { x: MU } = gaussLegendre(Q), UU = Array.from(MU, u => (1 - u * u) / 2);
-  const mats = [...new Set(mat.filter(Boolean))], ST = Object.fromEntries(mats.map(m => [m, steps(m, g)]));
+  const mats = [...new Set(mat.filter(Boolean))], two = fine !== false;  // coarse result: positrons treated like electrons
+  let ST = Object.fromEntries(mats.map(m => [m, steps(m, g)]));
   const T = ladder(g), NK = T.length;
   // deposits per slab and lateral width bin
   const lt = new Float64Array(N * NS), dep = new Float64Array(N);
@@ -416,10 +561,16 @@ function depthDose(E, st, ssd, parallel, fine = true) {
   };
   // populations per slab and direction: number n and n times depth, depth^2, lateral x^2 and x u_x
   let n = new Float64Array(N * Q), zs = new Float64Array(N * Q), zz = new Float64Array(N * Q), xs = new Float64Array(N * Q), cs = new Float64Array(N * Q);
+  // what becomes photons again (fine = "sec": a coarse run of the primary photons that keeps it, for photons.js): radiated energy and
+  // positrons annihilating in flight by slab, level and direction; positrons annihilating at rest by slab
+  const sec = fine === "sec" ? { rad: new Float32Array(N * NK * Q), fly: new Float32Array(N * NK * Q), rest: new Float64Array(N), T, edges, mat } : null;
   let n2 = new Float64Array(N * Q), zs2 = new Float64Array(N * Q), zz2 = new Float64Array(N * Q), xs2 = new Float64Array(N * Q), cs2 = new Float64Array(N * Q);
   // move nn electrons from depth z in slab i along direction j by the fraction left of energy step k, depositing
   // eT per unit fraction (times the collision fraction) on the way; they join the populations n2.. where they stop
   // the lateral width bin of a move is taken at the middle of its path in the start slab
+  // electrons released within a step pass a part f of it, not half: the share "late" = 1 - 2 f of them skips the events after the move (may be negative)
+  let late = 0;
+  const [late0, late1, late2, late3, late4] = Array.from({ length: 5 }, () => new Float64Array(N * Q));
   const moveWidth = (i, j, X, C, left, k) => { const m0 = mat[i], ph = (m0 ? ST[m0].s[k] : 0) * left / 2; return width(X + 2 * C * ph + UU[j] * ph * ph); };
   const move = (i, z, j, nn, X, C, left, k, eT, x) => {
     const mu = MU[j], am = Math.abs(mu), up = mu > 0 ? 1 : -1, U = UU[j], wb = x | 0, w1 = x - wb, w0 = 1 - w1;
@@ -431,39 +582,51 @@ function depthDose(E, st, ssd, parallel, fine = true) {
       let e;
       if (pb >= avail) { e = nn * left * eT * sm.fc[k]; z += mu * avail; p += avail; left = 0; }
       else { e = nn * pb / sf * eT * sm.fc[k]; left -= pb / sf; p += pb; z = zb; }
+      if (sec) sec.rad[(c * NK + k) * Q + j] += e * (1 / sm.fc[k] - 1);
       dep[c] += e; lt[c * NS + wb] += e * w0; lt[c * NS + wb + 1] += e * w1;
       if (left > 0) { c += up; if (c < 0 || c >= N) return; }
     }
     const b = c * Q + j;
-    n2[b] += nn; zs2[b] += nn * z; zz2[b] += nn * z * z; xs2[b] += nn * (X + 2 * C * p + U * p * p); cs2[b] += nn * (C + U * p);
+    const V = X + 2 * C * p + U * p * p, W = C + U * p;
+    if (late) { const u = nn * late; late0[b] += u; late1[b] += u * z; late2[b] += u * z * z; late3[b] += u * V; late4[b] += u * W; nn -= u; }
+    n2[b] += nn; zs2[b] += nn * z; zz2[b] += nn * z * z; xs2[b] += nn * V; cs2[b] += nn * W;
   };
   // sources: electrons and positrons released by the primary photons with energy T0 in step k (T_k >= T0 > T_k+1)
   // first move along their start direction to T_k+1 (between the two nearest directions, mean kept), then join
-  const src = Array.from({ length: NK }, () => []);
+  const src = [-1, 1].map(() => Array.from({ length: NK }, () => []));  // electrons, positrons
   const level = t => { let lo = 0, hi = NK - 1; while (hi - lo > 1) { const md = (lo + hi) >> 1; if (T[md] >= t) lo = md; else hi = md; } return lo; };
-  for (let i = 0; i < N; i++) {
+  const field = scat && (yield* scatterSteps(E, st, ssd, parallel, scat, !!fine));
+  const inj = scat && scatterElectrons(field, zc, dzA, mat, T, Q, put, two);
+  for (let i = 0; i < N && !scat; i++) {
     const m = mat[i];
     if (!m) continue;
-    const M = MAT[m], base = phi[i] * M.rho * dzA[i], tr = tablesRes(m, EC);
-    for (const [kind, mult] of [["compton", 1], ["pair", 2], ["photo", 1]]) {
+    const M = MAT[m], base = phi[i] * M.rho * dzA[i];
+    for (const [kind, mult, sp] of two ? [["compton", 1, 0], ["pair", 1, 0], ["pair", 1, 1], ["photo", 1, 0]] : [["compton", 1, 0], ["pair", 2, 0], ["photo", 1, 0]]) {
+      const tr = tablesRes(m, sp ? 1 : -1), path = steps(m, g, sp ? 1 : -1).s;
       const muK = M[kind][E];
       if (!muK || (kind === "pair" && E <= 2 * ME)) continue;
       for (const [T0, w, c] of spectrum(m, E, kind, 48)) {
         const nn = base * muK * w * mult, k = Math.min(level(T0), NK - 2), T1 = T[k + 1];
-        if (T0 <= T1) { put(i, nn * T0 * collisionFraction(m, T0), 0); continue; }
-        const f0 = (onGrid(tr.R, T0) - onGrid(tr.R, T1)) / MAT[m].rho / ST[m].s[k], eT = (T0 - T1) / f0;
+        if (T0 <= T1) { put(i, nn * T0 * collisionFraction(m, T0), 0); if (sec && sp) sec.rest[i] += nn; continue; }
+        const f0 = (onGrid(tr.R, T0) - onGrid(tr.R, T1)) / MAT[m].rho / path[k], eT = (T0 - T1) / f0;
         let j = 0; while (j < Q - 1 && MU[j + 1] <= c) j++;
         const f = j < Q - 1 ? Math.min(Math.max((c - MU[j]) / (MU[j + 1] - MU[j]), 0), 1) : 0;
-        src[k].push(i, j, nn * (1 - f), f0, eT);
-        if (f > 0) src[k].push(i, j + 1, nn * f, f0, eT);
+        src[sp][k].push(i, j, nn * (1 - f), f0, eT);
+        if (f > 0) src[sp][k].push(i, j + 1, nn * f, f0, eT);
       }
     }
   }
+  // the electrons that positrons knock out, by level: number, times depth, times x^2
+  const NQ = N * Q, kn = two ? [0, 1, 2].map(() => new Float32Array(NK * NQ)) : null;
+  // positrons first (they knock out electrons, not the other way round), then electrons
+  for (const sp of two ? [1, -1] : [-1]) {
+  ST = Object.fromEntries(mats.map(m => [m, steps(m, g, sp)]));
+  for (const a of [n, zs, zz, xs, cs]) a.fill(0);
   // electrons made by hard collisions wait here (ring over the next levels) until their level comes
-  const HD = hard(g), RB = HD.reach + 2, NQ = N * Q;
+  const HD = hard(g, sp), RB = Math.max(HD.reach + 2, ...mats.map(m => ST[m].b.reduce((r, ev, k) => Math.max(r, ...ev.map(e => (e.a < 0 ? 0 : e.a + 1 - k))), 0) + 2));
   // (number, n times depth and n times lateral x^2; each starts at the mean depth of its parent population)
   const pn = new Float32Array(RB * NQ), pz = new Float32Array(RB * NQ), px = new Float32Array(RB * NQ);
-  const arrive = k => {
+  const arrive = (k, first) => {
     const s0 = (k % RB) * NQ;
     for (let a = 0; a < NQ; a++) {
       const u = pn[s0 + a];
@@ -472,12 +635,79 @@ function depthDose(E, st, ssd, parallel, fine = true) {
       n[a] += u; zs[a] += pz[s0 + a]; zz[a] += u * z * z; xs[a] += px[s0 + a];
       pn[s0 + a] = pz[s0 + a] = px[s0 + a] = 0;
     }
+    if (first && kn && sp < 0) for (let a = 0, o = k * NQ; a < NQ; a++) {
+      const u = kn[0][o + a];
+      if (u) { const z = kn[1][o + a] / u; n[a] += u; zs[a] += u * z; zz[a] += u * z * z; xs[a] += kn[2][o + a]; }
+    }
+    if (first && inj) for (let a = 0, o = k * NQ, I = inj[sp > 0 ? 1 : 0]; a < NQ; a++) {  // released by the photons that are not primary
+      const u = I[o + a];
+      if (u) { const z = zc[(a / Q) | 0], h = dzA[(a / Q) | 0]; n[a] += u; zs[a] += u * z; zz[a] += u * (z * z + h * h / 12); }
+    }
   };
   const v = new Float64Array(5 * Q), hj = new Float64Array(Q), tg = new Float64Array(Q);
+  // hard events of the populations at level k over the path h(m) = part of the step length: the share 1 - e^-x of the
+  // electrons has one (x: mean number of all kinds); it leaves its population and starts again at a lower level
+  const events = (k, part) => {
+    const Hk = HD.k[k];
+    for (let i = 0; i < N; i++) {
+      const m = mat[i], o = i * Q;
+      if (!m) continue;
+      let any = false; for (let j = 0; j < Q; j++) if (n[o + j] > 0) { any = true; break; }
+      if (!any) continue;
+      const S = ST[m], h = S.s[part] / 2, ev = S.b[k]; let r = S.a[k] + S.p[k]; for (const e of ev) r += e.r;
+      const keep = Math.exp(-r * h), c = (1 - keep) / r;  // c: events of a kind per electron and rate
+      let H = 0, Hz = 0, Hx = 0;
+      for (let j = 0; j < Q; j++) {
+        const b = o + j, nn = n[b];
+        if (!(nn > 0)) { hj[j] = 0; continue; }
+        const z = zs[b], X = xs[b];
+        if (sec && S.a[k]) for (const q of k ? [k - 1, k] : [k]) sec.fly[(i * NK + q) * Q + j] += nn * S.a[k] * c / (k ? 2 : 1);
+        for (const e of ev) {  // bremsstrahlung: the electron goes on in its direction with T - k
+          const w = c * e.r, u = nn * w;
+          if (sec) for (const q of k ? [k - 1, k] : [k]) sec.rad[(i * NK + q) * Q + j] += u * e.k / (k ? 2 : 1);
+          if (e.a < 0) { put(i, u * e.E, X / nn); if (sec && sp > 0) sec.rest[i] += u; continue; }
+          const s0 = (e.a % RB) * NQ + b, s1 = ((e.a + 1) % RB) * NQ + b, f0 = w * e.f, f1 = w - f0;
+          pn[s0] += nn * f0; pz[s0] += z * f0; px[s0] += X * f0; pn[s1] += nn * f1; pz[s1] += z * f1; px[s1] += X * f1;
+        }
+        const w = c * S.p[k]; hj[j] = nn * w; H += nn * w; Hz += z * w; Hx += X * w;
+        n[b] *= keep; zs[b] *= keep; zz[b] *= keep; xs[b] *= keep; cs[b] *= keep;
+      }
+      if (!(H > 0)) continue;
+      const z = Hz / H, X = Hx / H;  // collisions: primary and knocked-out electron start at the mean place, turned by the kinematics
+      for (const bin of Hk.bins) for (let r = 0; r < 2; r++) {
+        const pr = bin.prod[r];
+        if (pr.a < 0) { put(i, H * bin.s * pr.E, X); if (sec && !r && sp > 0) sec.rest[i] += H * bin.s; continue; }  // below T_MIN: stays where it is
+        tg.fill(0);
+        for (let j = 0; j < Q; j++) {
+          const u = hj[j];
+          if (!u) continue;
+          const idx = pr.I[j], wt = pr.W[j];
+          for (let q = 0; q < idx.length; q++) tg[idx[q]] += u * wt[q];
+        }
+        const out = r && sp > 0 ? kn : [pn, pz, px], ring = r && sp > 0 ? NK : RB;  // a knocked-out electron of a positron waits for the electrons
+        const s0 = (pr.a % ring) * NQ + o, s1 = ((pr.a + 1) % ring) * NQ + o, f0 = bin.s * pr.f, f1 = bin.s - f0;
+        for (let b = 0; b < Q; b++) {
+          const u = tg[b];
+          if (!u) continue;
+          out[0][s0 + b] += u * f0; out[1][s0 + b] += u * f0 * z; out[2][s0 + b] += u * f0 * X;
+          out[0][s1 + b] += u * f1; out[1][s1 + b] += u * f1 * z; out[2][s1 + b] += u * f1 * X;
+        }
+      }
+    }
+  };
   n2.fill(0);
   for (let k = 0; k < NK - 1; k++) {
+    yield;
     const dT = T[k] - T[k + 1];
-    arrive(k);
+    // symmetric step (second order): half of the hard events before the move, half after it
+    if (k) {
+      events(k, k - 1);
+      if (src[sp > 0 ? 1 : 0][k - 1].length) for (let a = 0; a < NQ; a++) if (late0[a]) {
+        n[a] += late0[a]; zs[a] += late1[a]; zz[a] += late2[a]; xs[a] += late3[a]; cs[a] += late4[a];
+        late0[a] = late1[a] = late2[a] = late3[a] = late4[a] = 0;
+      }
+    }
+    arrive(k, true); events(k, k); arrive(k, false);
     // scattering at level k (Strang: half of the step before and half of the step after)
     for (let i = 0; i < N; i++) {
       const m = mat[i], o = i * Q;
@@ -510,50 +740,18 @@ function depthDose(E, st, ssd, parallel, fine = true) {
       }
     }
     // electrons released in this step: from their energy to T_k+1
-    const sk = src[k];
-    for (let q = 0; q < sk.length; q += 5) { const i = sk[q]; const j = sk[q + 1]; move(i, zc[i], j, sk[q + 2], 0, 0, sk[q + 3], k, sk[q + 4], moveWidth(i, j, 0, 0, sk[q + 3], k)); }
-    // hard collisions in step k: the share p of each population that had one leaves it; the primary (T (1 - eps))
-    // and the delta electron (T eps) start again at their own levels, from the same place, turned by the kinematics
-    const Hk = HD.k[k];
-    for (let i = 0; i < N; i++) {
-      const m = mat[i], o = i * Q;
-      if (!m) continue;
-      const p = ST[m].p[k];
-      let H = 0, Hz = 0, Hx = 0;
-      for (let j = 0; j < Q; j++) {
-        const nn = n2[o + j];
-        if (!(nn > 0)) { hj[j] = 0; continue; }
-        const h = nn * p;
-        hj[j] = h; H += h; Hz += zs2[o + j] * p; Hx += xs2[o + j] * p;
-        n2[o + j] -= h; zs2[o + j] *= 1 - p; zz2[o + j] *= 1 - p; xs2[o + j] *= 1 - p; cs2[o + j] *= 1 - p;
-      }
-      if (!(H > 0)) continue;
-      const z = Hz / H, X = Hx / H;  // the products start at the mean place of the slab's collisions
-      for (const bin of Hk.bins) for (let r = 0; r < 2; r++) {
-        const pr = bin.prod[r];
-        if (pr.a < 0) { put(i, H * bin.s * pr.E, X); continue; }  // below T_MIN: stays where it is
-        tg.fill(0);
-        for (let j = 0; j < Q; j++) {
-          const h = hj[j];
-          if (!h) continue;
-          const idx = pr.I[j], wt = pr.W[j];
-          for (let q = 0; q < idx.length; q++) tg[idx[q]] += h * wt[q];
-        }
-        const s0 = (pr.a % RB) * NQ + o, s1 = ((pr.a + 1) % RB) * NQ + o, f0 = bin.s * pr.f, f1 = bin.s - f0;
-        for (let b = 0; b < Q; b++) {
-          const u = tg[b];
-          if (!u) continue;
-          pn[s0 + b] += u * f0; pz[s0 + b] += u * f0 * z; px[s0 + b] += u * f0 * X;
-          pn[s1 + b] += u * f1; pz[s1 + b] += u * f1 * z; px[s1 + b] += u * f1 * X;
-        }
-      }
-    }
+    const sk = src[sp > 0 ? 1 : 0][k];
+    for (let q = 0; q < sk.length; q += 5) { const i = sk[q], j = sk[q + 1]; late = 1 - 2 * sk[q + 3]; move(i, zc[i], j, sk[q + 2], 0, 0, sk[q + 3], k, sk[q + 4], moveWidth(i, j, 0, 0, sk[q + 3], k)); }
+    late = 0;
     [n, n2] = [n2, n]; [zs, zs2] = [zs2, zs]; [zz, zz2] = [zz2, zz]; [xs, xs2] = [xs2, xs]; [cs, cs2] = [cs2, cs];
     n2.fill(0);
   }
-  arrive(NK - 1);
+  for (let a = 0; a < NQ; a++) if (late0[a]) { n[a] += late0[a]; zs[a] += late1[a]; zz[a] += late2[a]; xs[a] += late3[a]; cs[a] += late4[a]; late0[a] = late1[a] = late2[a] = late3[a] = late4[a] = 0; }
+  arrive(NK - 1, true);
   // below T_MIN the rest is deposited where the electrons are
+  if (sec && sp > 0) for (let a = 0; a < N * Q; a++) sec.rest[(a / Q) | 0] += n[a];
   for (let a = 0; a < N * Q; a++) if (n[a] > 0 && mat[(a / Q) | 0]) put((a / Q) | 0, n[a] * T[NK - 1] * collisionFraction(mat[(a / Q) | 0], T_MIN), xs[a] / n[a]);
+  }
   const D = Array.from(dep, (e, i) => (mat[i] ? e / (MAT[mat[i]].rho * dzA[i]) : NaN));
   // per slab: share of the deposit in each lateral-width bin, and the widest bin used
   const share = new Float64Array(N * NS), wide = new Float64Array(N);
@@ -561,7 +759,8 @@ function depthDose(E, st, ssd, parallel, fine = true) {
     const val = lt[j * NS + b];
     if (val > 0) { share[j * NS + b] = val / dep[j]; wide[j] = SIG[b]; }
   }
-  return (DD[key] = { edges, D, N, share, wide });
+  if (sec) return { edges, D, N, sec };
+  return (DD[key] = { edges, D, N, share, wide, mat, ...(scat && { field: { edges: field.edges, zc: field.zc, N: field.N, mat: field.mat, prof: field.prof, kerma: field.kerma } }) });
 }
 
 function ddIndex(dd, z) {  // slab containing z (binary search on the edges)
@@ -572,10 +771,15 @@ function ddIndex(dd, z) {  // slab containing z (binary search on the edges)
   while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (e[mid] > z) hi = mid; else lo = mid; }
   return lo;
 }
-const ddReady = (E, st, ssd, parallel, fine) => !!DD[JSON.stringify([E, st, ssd, parallel, fine])];
+const ddReady = (E, st, ssd, parallel, fine, scat) => !!DD[JSON.stringify([E, st, ssd, parallel, fine, scat])];
 // a result computed elsewhere (background worker) joins the cache
-const ddStore = (E, st, ssd, parallel, fine, r) => (DD[JSON.stringify([E, st, ssd, parallel, fine])] = r);
-const ddAt = (dd, z) => dd.D[ddIndex(dd, z)];
+const ddStore = (E, st, ssd, parallel, fine, scat, r) => (DD[JSON.stringify([E, st, ssd, parallel, fine, scat])] = r);
+// D at depth z, linear between slab centres of the same layer
+function ddLin(dd, z) {
+  const i = ddIndex(dd, z), c = j => (dd.edges[j] + dd.edges[j + 1]) / 2, q = z > c(i) ? i + 1 : i - 1;
+  if (q < 0 || q >= dd.N || dd.mat[q] !== dd.mat[i]) return dd.D[i];
+  return dd.D[i] + (dd.D[q] - dd.D[i]) * (z - c(i)) / (c(q) - c(i));
+}
 
 // lateral spread: each deposit is smeared over a Gaussian of width sigma = sqrt(<x^2>) (Fermi-Eyges form).
 // widths are kept in log bins; bin 0 means sigma < 0.002 cm (no visible spread)

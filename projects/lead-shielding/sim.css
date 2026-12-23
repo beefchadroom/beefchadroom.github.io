@@ -38,7 +38,9 @@ input[type=text], .name select, .specs select { appearance: none; -webkit-appear
 .panel { display: flex; gap: 3rem; flex-wrap: wrap; margin: 2rem 5.5rem 0; }
 .panel fieldset { border: 0; padding: 0; margin: 0; }
 .panel .ben { margin-left: auto; }
-.panel .ben svg { display: block; width: 360px; height: auto; }
+.panel .ben svg { display: block; width: 360px; height: auto; cursor: zoom-in; }
+.bendot { cursor: move; touch-action: none; }
+.btn { font: inherit; background: #fff; border: 1px solid #9a9a9a; border-radius: 0; cursor: pointer; }
 .panel legend { font-weight: bold; padding: 0; }
 .panel label { display: block; }
 .hdim { position: absolute; bottom: 2px; height: 2px; background: #000; }
@@ -86,3 +88,8 @@ dialog.pop button.bin:hover { color: #000; }
 #physics p.vm { margin: .2rem 0 .8rem; font-size: 14px; }
 #physics p.vm a { color: #555; }
 #physics .more { border-left: 2px solid #ddd; padding-left: 10px; margin-bottom: 1rem; }
+
+table.small { border-collapse: collapse; }
+table.small th, table.small td { padding: 2px 12px 2px 0; text-align: center; font-weight: normal; }
+table.small th { border-bottom: 1px solid #000; }
+table.small th:first-child, table.small td:first-child { text-align: left; }
