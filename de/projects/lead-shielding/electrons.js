@@ -542,7 +542,7 @@ function* depthSteps(E, st, ssd, parallel, fine = true, scat) {
     path += mu * dzA[i];
   }
   const Q = g.dirs, { x: MU } = gaussLegendre(Q), UU = Array.from(MU, u => (1 - u * u) / 2);
-  const mats = [...new Set(mat.filter(Boolean))], two = fine !== false;  // coarse result: positrons treated like electrons
+  const mats = [...new Set(mat.filter(Boolean))], two = true;  // electrons and positrons each with their own transport
   let ST = Object.fromEntries(mats.map(m => [m, steps(m, g)]));
   const T = ladder(g), NK = T.length;
   // deposits per slab and lateral width bin

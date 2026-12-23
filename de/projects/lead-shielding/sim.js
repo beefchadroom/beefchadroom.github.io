@@ -22,7 +22,7 @@ const METHODS = {
 };
 
 // P: depth z in cm, lateral position y as fraction of the bar height (0 top, 1 bottom)
-const S = { beam: 10, phantom: 30, MU: { 6: 100, 10: 100, 15: 100 }, Es: [15], d: [10, 3, 5], mats: ["water", "lead", "water"], primary: true, scatter: true, secondary: true, electrons: true, gradient: false, P: { z: 13.05, y: 0.5, fixed: true, at: {} } };  // P.fixed: P stays at the dose maximum in the last water layer (at: per energy) until it is moved
+const S = { beam: 10, phantom: 30, MU: { 6: 100, 10: 100, 15: 100 }, Es: [15], d: [10, 3, 5], mats: ["water", "lead", "water"], primary: true, scatter: true, secondary: true, electrons: true, gradient: false, P: { z: 13.05, y: 0.5, fixed: true, at: {} } };  // P.fixed: P stays at the dose maximum behind the lead (at: per energy) until it is moved
 let LMAX = 18, YMAX = 30, dragging = false, moving = false, hover = null; // drawn length: total thickness, frozen while dragging
 
 const $ = id => document.getElementById(id);
@@ -54,17 +54,16 @@ function perFluence(E, z, st, terms, ssd = GEO.ssd) {
 }
 
 // ---- results: every depth dose is computed in stages, coarse to fine, and kept ----
-// Everything is computed in background workers, which stay alive; only the first coarse result of the primary photons
-// is computed at once. Every energy has one worker per stage and kind of photons: all stages start together, the coarsest
+// Everything is computed in background workers, which stay alive. Every energy has one worker per stage and kind of photons: all stages start together, the coarsest
 // unfinished one runs at full speed, the finer ones at a small share of the time until it is their turn.
 // get() returns the best result that exists and notes what is still wanted; null: nothing yet.
 const NW = typeof Worker === "function", SHARES = [1, 0.15, 0.05];  // share of the time by place in the queue
 let wants = new Map(), pending = false, guess = false;  // wanted since the last draw: job => urgency; pending: the dose is not complete yet; guess: it is estimated from an earlier result
-function get(E, st, ssd, sc, now) {
+function get(E, st, ssd, sc) {
   const ready = q => ddReady(E, st, ssd, GEO.parallel, q, sc), stages = sc ? [false, true] : [false, true, "ultra"];
   stages.forEach((q, i) => { if (!ready(q)) wants.set(JSON.stringify([E, st, ssd, GEO.parallel, q, sc]), i + (sc ? 0.5 : 0)); });
   for (const q of [...stages].reverse()) if (ready(q)) return depthDose(E, st, ssd, GEO.parallel, q, sc);
-  return now || !NW ? depthDose(E, st, ssd, GEO.parallel, false, sc) : null;
+  return NW ? null : depthDose(E, st, ssd, GEO.parallel, false, sc);
 }
 const workers = {};  // by energy, stage and kind: { w, key: running job or null, share }
 let timer = null, jobs = 0;
@@ -122,7 +121,7 @@ function refPoint(E) {  // null: not known yet
   if (depth === "dmax") {
     const ssd = REF.sad ? REF.sad - 3 : REF.ssd, key = [E, ssd, REF.field, REF.sad, GEO.parallel].join();
     if (!DMAX[key]) {
-      const st = [["water", 30]], dd = get(E, st, ssd, undefined, false), ds = get(E, st, ssd, refScat(ssd), false);
+      const st = [["water", 30]], dd = get(E, st, ssd, undefined), ds = get(E, st, ssd, refScat(ssd));
       if (!dd || !ds) return null;
       const at = j => dd.D[j] + ddLin(ds, (dd.edges[j] + dd.edges[j + 1]) / 2);
       let best = 0;
@@ -141,7 +140,7 @@ function calibration(E) {
   if (rp) {
     const [ssd, depth] = rp, stored = CALIB.cal[[E, ssd, depth, REF.field, REF.sad, GEO.parallel].join()];
     if (stored) return (lastCal[E] = stored / REF.cgy);
-    const st = [["water", depth + 10]], dd = get(E, st, ssd, undefined, false), ds = get(E, st, ssd, refScat(ssd), false);
+    const st = [["water", depth + 10]], dd = get(E, st, ssd, undefined), ds = get(E, st, ssd, refScat(ssd));
     if (dd && ds) {
       const h = GEO.parallel ? REF.field / 2 : REF.field / 2 * (ssd + depth) / (REF.sad || ssd);
       return (lastCal[E] = (ddAtY(dd, depth, 0, h) + ddLin(ds, depth)) / REF.cgy);
@@ -203,14 +202,15 @@ function basis([E, st, ssd, parallel, , sc], dd) {
 function doseMap(E, st = stack()) {
   const k = S.MU[E] / calibration(E);  // each energy has its own MU and its own calibration
   // primary photons and their electrons
-  const dd = get(E, st, GEO.ssd, undefined, !usable(E, st));
+  const dd = get(E, st, GEO.ssd);
   if (dd) lastPrim[E] = { st, ssd: GEO.ssd, parallel: GEO.parallel, dd };
-  else if (S.electrons) guess = true;
+  let open = S.electrons && !dd && !usable(E, st);  // parts still missing: no dose is shown, only the materials
+  if (S.electrons && !dd && !open) guess = true;
   const withEl = primary(E, st, dd), prim = z => (S.electrons ? withEl(z, 0, 1e3) : perFluence(E, z, st, { primary: true }));
   // the other photons: with their electrons, or (without electron transport) absorbed on the spot
   let other = null;
   if ((S.scatter || S.secondary) && S.beam > 0) {
-    const sc = barScat(), ds = get(E, st, GEO.ssd, sc, false), kind = shareKind();
+    const sc = barScat(), ds = get(E, st, GEO.ssd, sc), kind = shareKind();
     if (ds) {
       other = shareOf(ds);
       if (dd) lastShare[E] = { st, kind, prim, other };
@@ -219,8 +219,9 @@ function doseMap(E, st = stack()) {
       guess = true;
       // their share of the dose grows about in proportion to the mean free paths passed (build-up factor)
       other = { at: z => { const o = old(z), p0 = depthPath(E, o, L.st); return prim(z) * L.other.at(o) / L.prim(o) * (p0 > 0 ? depthPath(E, z, st) / p0 : 1); }, prof: (z, u) => L.other.prof(old(z), u) };
-    } else pending = true;
+    } else open = true;
   }
+  if (open) { pending = true; return Object.assign(z => (materialAt(z, st) ? 0 : NaN), { open }); }
   let lz = NaN, onAx = 0, flat = 0, h = 0, here = null;  // what depends on z only is kept from pixel to pixel
   return (z, y = 0) => {
     if (Math.abs(y) > S.phantom / 2) return NaN;
@@ -276,13 +277,20 @@ function materialAt(z, st = stack()) {
   return z >= 0 && z <= top ? last : null;
 }
 
-// depth of the dose maximum on the axis in the last water layer, to 1 mm (centres of 1 mm steps, as in the graph); null without water
+// layers in which P looks for the dose maximum, as [top, thickness]: the last material behind lead; without lead all
+// materials; none if there is only a gap or nothing behind the lead (end: back face of the lead)
+function poiLayers() {
+  const l = []; let top = 0, lead = false, end = 0;
+  S.mats.forEach((m, i) => { const t = S.d[i]; if (t > 0) { if (m === "lead") { lead = true; end = top + t; } l.push({ m, t, top, behind: lead && m !== "lead" }); } top += t; });
+  const solid = l.filter(x => x.m !== "gap");
+  return { end, layers: lead ? solid.filter(x => x.behind).slice(-1) : solid };
+}
+// depth of the dose maximum on the axis in these layers, to 1 mm (centres of 1 mm steps, as in the graph)
 function dmaxBehind(map) {
-  const i = S.mats.lastIndexOf("water");
-  if (i < 0) return null;
-  const top = S.d.slice(0, i).reduce((s, t) => s + t, 0), n = Math.max(Math.round(S.d[i] / 0.1), 1), w = S.d[i] / n;
+  const { end, layers } = poiLayers();
+  if (!layers.length) return end;
   let best = null, high = -1;
-  for (let k = 0; k < n; k++) { const z = top + (k + 0.5) * w, d = map(z); if (d > high) { high = d; best = z; } }
+  for (const { top, t } of layers) for (let k = 0, n = Math.max(Math.round(t / 0.1), 1), w = t / n; k < n; k++) { const z = top + (k + 0.5) * w, d = map(z); if (d > high) { high = d; best = z; } }
   return best;
 }
 const pz = E => (S.P.fixed ? S.P.at[E] ?? S.P.z : S.P.z);  // fixed: every energy has its own maximum
@@ -345,7 +353,7 @@ function point(now = false) {
 }
 function readout() {
   $("result").innerHTML = [...S.Es].sort((a, b) => a - b).map(E => {
-    const dp = dose(E, pz(E), yCm(S.P.y));  // none in a gap
+    const dp = S.P.fixed && !poiLayers().layers.length ? NaN : dose(E, pz(E), yCm(S.P.y));  // none in a gap or with nothing behind the lead
     const dh = hover && dose(E, hover.z, yCm(hover.y));
     const h = hover && Number.isFinite(dh) ? `<span class="h">D(${fx(hover.z, 1)} cm) = ${fx(dh, 1)} cGy</span>` : "";
     return `<div><span class="e">${E} MeV</span>D(<span class="ballsym"></span>) ${guess ? "≈" : "="} ${pending ? `<span class="muted">${tr("computing …", "rechnet …")}</span>` : `<b>${Number.isFinite(dp) ? fx(dp, 1) : "–"}</b> cGy${h}`}</div>`;
@@ -360,7 +368,7 @@ function draw() {
   const bars = [...$("bars").querySelectorAll(".bar")];
   const dpr = dragging ? 1 : devicePixelRatio || 1;  // while dragging on fewer pixels
   const maps = bars.map(b => doseMap(+b.dataset.e));
-  if (S.P.fixed) bars.forEach((b, k) => (S.P.at[b.dataset.e] = dmaxBehind(maps[k])));
+  if (S.P.fixed) bars.forEach((b, k) => { if (!maps[k].open) S.P.at[b.dataset.e] = dmaxBehind(maps[k]); });
   const all = bars.map((b, k) => {
     const n = Math.ceil(b.clientWidth * dpr);
     return Array.from({ length: n }, (_, i) => { const z = (i + 0.5) / n * LMAX; return z <= total() ? maps[k](z) : NaN; });
