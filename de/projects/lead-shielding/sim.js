@@ -220,8 +220,17 @@ function seed(E, st) {
     if (q !== undefined && q !== null) basis([src, st0, GEO.ssd, GEO.parallel, q, sc], depthDose(src, st0, GEO.ssd, GEO.parallel, q, sc));
   }
 }
-// doseMap(E) gives (z, y) => dose with the transport results looked up once
+// doseMap(E) gives (z, y) => dose with the transport results looked up once; seen: what this dose is made of, per beam
+const seen = {};
 function doseMap(E, st = stack()) {
+  const all = [used, pending, guess];
+  used = new Set(); pending = guess = false;
+  const map = doseOf(E, st);
+  seen[E] = { used, pending, guess };
+  [used, pending, guess] = [all[0], all[1] || pending, all[2] || guess];
+  return map;
+}
+function doseOf(E, st) {
   seed(E, st);
   const k = S.MU[E] / calibration(E);  // each energy has its own MU and its own calibration
   // primary photons and their electrons
@@ -386,16 +395,23 @@ function readout() {
     const dp = S.P.fixed && !poiLayers().layers.length ? NaN : dose(E, pz(E), yCm(S.P.y));  // none in a gap or with nothing behind the lead
     const dh = hover && dose(E, hover.z, yCm(hover.y));
     const h = hover && Number.isFinite(dh) ? `<span class="h">D(${fx(hover.z, 1)} cm) = ${fx(dh, 1)} cGy</span>` : "";
-    return `<div><span class="e">${beamName(E)}</span>D(<span class="ballsym"></span>) ${guess ? "≈" : "="} ${pending ? `<span class="muted">${tr("computing …", "rechnet …")}</span>` : `<b>${Number.isFinite(dp) ? fx(dp, 1) : "–"}</b> cGy${h}`}</div>`;
+    return `<div><span class="e">${beamName(E)}</span>D(<span class="ballsym"></span>) ${seen[E].guess && !seen[E].pending ? "≈" : "="} ${seen[E].pending ? `<span class="muted">${tr("computing …", "rechnet …")}</span>` : `<b>${Number.isFinite(dp) ? fx(dp, 1) : "–"}</b> cGy${h}`}</div>`;
   }).join("");
 
 }
 
-// the grid of the dose shown: that of the primary photons, or a coarser one still in use for the others
+// the grid of the dose shown, per beam: that of the primary photons, or a coarser one still in use for the others
 function gridNow() {
-  const q = [null, "coarse", used.has(1) && !used.has(2) ? "fine" : "ultra", "ultra"][Math.min(...used, 2) + 1];
-  const name = { coarse: tr("coarse", "grob"), fine: tr("fine", "fein"), ultra: tr("finest", "feinst") }[q], e = q ? slabs(stack(), GRID[q]) : [], d = e.slice(1).map((z, i) => 10 * (z - e[i]));
-  $("gridnow").textContent = !S.electrons ? "–" : q ? `${name}, ${fx(Math.min(...d), 2)}–${fx(Math.max(...d), 2)} mm` : "…";
+  const text = E => {
+    const { used, pending, guess } = seen[E] ?? { pending: true };
+    if (pending) return tr("computing …", "rechnet …");
+    if (!S.electrons) return "–";
+    if (guess || used.has(-1)) return tr("estimate, computing …", "Schätzung, rechnet …");
+    const q = used.has(0) ? "coarse" : used.has(1) && !used.has(2) ? "fine" : "ultra", e = slabs(stack(), GRID[q]), d = e.slice(1).map((z, i) => 10 * (z - e[i])), mm = v => fn(+v.toPrecision(2));
+    return `${{ coarse: tr("coarse", "grob"), fine: tr("fine", "fein"), ultra: tr("finest", "feinst") }[q]}, ${mm(Math.min(...d))}–${mm(Math.max(...d))} mm`;
+  };
+  const Es = inOrder(S.Es), t = Es.map(text);
+  $("gridnow").textContent = new Set(t).size === 1 ? t[0] : Es.map((E, i) => `${beamName(E)} ${t[i]}`).join("; ");
 }
 // results of the start set-up, kept on the site (stored-*.js): loaded when a beam is switched on
 const asked = new Set();
@@ -881,10 +897,72 @@ document.querySelectorAll("#physics .t, #physics [data-t]").forEach(el => {
   el.addEventListener("mouseenter", () => { hovered = el; relight(); });
   el.addEventListener("mouseleave", () => { hovered = null; relight(); });
 });
+// name of the hovered part of the integral, next to the mouse
+const TERMS = {
+  rho: tr("density", "Dichte"), vol: tr("volume integral", "Volumenintegral"), e: tr("integral over the photon energy", "Integral über die Photonenenergie"),
+  phip: tr("fluence of the primary photons", "Fluenz der Primärphotonen"), phih: tr("fluence of the head-scattered photons", "Fluenz der Kopfstreuung"),
+  phis: tr("fluence of the phantom-scattered photons", "Fluenz der Phantomstreuung"), phie: tr("fluence of the bremsstrahlung and annihilation photons", "Fluenz der Brems- und Vernichtungsphotonen"),
+  mu: tr("interaction coefficients", "Wechselwirkungskoeffizienten"), spec: tr("energy spectrum of the secondary electrons", "Energiespektrum der Sekundärelektronen"),
+  eps: tr("electron transport", "Elektronentransport"), cont: tr("dose of the contaminant electrons", "Dosis der Kontaminationselektronen"),
+};
+const tip = document.createElement("div"); tip.className = "tip"; tip.hidden = true; $("physics").append(tip);
+document.querySelectorAll("#physics .t").forEach(el => {
+  const t = [...el.classList].find(c => c.startsWith("t-")).slice(2);
+  el.addEventListener("mousemove", e => {
+    tip.textContent = t === "mu" && el.closest('[data-on="kerma"]') ? tr("energy-absorption coefficient", "Energieabsorptionskoeffizient") : TERMS[t];
+    tip.hidden = false;
+    tip.style.left = `${Math.min(e.clientX + 14, $("physics").getBoundingClientRect().right - tip.offsetWidth - 8)}px`; tip.style.top = `${e.clientY + 18}px`;
+  });
+  el.addEventListener("mouseleave", () => (tip.hidden = true));
+});
 document.querySelectorAll("#physics .t").forEach(el => el.addEventListener("click", () => {
   const d = $("physics"), sec = d.querySelector(`.sec[data-t="${[...el.classList].find(c => c.startsWith("t-")).slice(2)}"]`);
   d.scrollTo({ top: d.scrollTop + sec.getBoundingClientRect().top - d.querySelector(".full").getBoundingClientRect().height - d.getBoundingClientRect().top - 8, behavior: "smooth" });
 }));
+// search in the explanation: all places are marked, Enter or arrow down goes to the next one, Shift + Enter or arrow up back, Escape ends it
+{
+  const d = $("physics"), box = document.createElement("div"); box.className = "find";
+  box.innerHTML = `<span hidden><input type="text" aria-label="${tr("search", "Suche")}" placeholder="${tr("search", "Suche")}"> <span class="n"></span></span><button type="button" aria-label="${tr("search", "Suche")}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.6"><circle cx="6.5" cy="6.5" r="4.7"/><path d="M10 10l5 5"/></svg></button>`;
+  d.append(box);
+  const [field, button] = box.children, input = field.querySelector("input"), count = field.querySelector(".n");
+  let hits = [], at = 0;
+  const clear = () => { d.querySelectorAll("mark").forEach(m => { const p = m.parentNode; m.replaceWith(...m.childNodes); p.normalize(); }); hits = []; };
+  const go = i => {
+    hits[at]?.classList.remove("now");
+    if (hits.length) {
+      at = (i + hits.length) % hits.length;
+      const more = hits[at].closest(".more"); if (more) more.hidden = false;  // the place is under "details"
+      hits[at].classList.add("now"); hits[at].scrollIntoView({ block: "center" });
+    }
+    count.textContent = input.value.trim().length < 2 ? "" : hits.length ? `${at + 1} / ${hits.length}` : tr("not found", "nicht gefunden");
+  };
+  const search = () => {
+    clear();
+    const q = input.value.trim().toLowerCase();
+    if (q.length >= 2) {
+      const walk = document.createTreeWalker(d, NodeFilter.SHOW_TEXT, { acceptNode: n => (n.parentElement.closest(".katex, svg, .fig, .find, .tip, button, script, style") || (n.parentElement.closest("[hidden]") && !n.parentElement.closest(".more")) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+      const nodes = []; while (walk.nextNode()) nodes.push(walk.currentNode);
+      for (let n of nodes) for (let i; (i = n.data.toLowerCase().indexOf(q)) >= 0;) {
+        const hit = n.splitText(i), m = document.createElement("mark"); n = hit.splitText(q.length);
+        hit.replaceWith(m); m.append(hit); hits.push(m);
+      }
+    }
+    go(0);
+  };
+  const close = () => { field.hidden = true; input.value = count.textContent = ""; clear(); };
+  button.addEventListener("click", () => { if (field.hidden) { field.hidden = false; input.focus(); go(0); } else close(); });
+  input.addEventListener("input", search);
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); go(at + (e.shiftKey ? -1 : 1)); }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); button.focus(); }
+  });
+  // arrow down / up: next / previous place, also after a click into the text; sliders and buttons of a figure keep their arrow keys
+  d.addEventListener("keydown", e => {
+    if (field.hidden || !hits.length || !["ArrowDown", "ArrowUp"].includes(e.key) || (e.target !== input && e.target.matches("input, select"))) return;
+    e.preventDefault(); go(at + (e.key === "ArrowUp" ? -1 : 1));
+  });
+  d.addEventListener("close", close);
+}
 // "details": the fuller explanation of a section
 document.querySelectorAll("#physics p.vm a").forEach(a => a.addEventListener("click", e => {
   e.preventDefault();

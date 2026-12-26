@@ -364,7 +364,7 @@ $("physlink").addEventListener("click", explain);
 
 // ---- drawing of the set-up, to scale, beam from above: for "Beam geometry" and the calibration ----
 // o: { ssd, sad (0: none), layers: [[material, cm]], phantom: width, half: d => half field width at the distance d from the source,
-//      field: text at the plane where the field is defined, parallel, mlc, iqm, ref: depth of the reference point, dose: its text }
+//      field: its text, at the plane where it is defined, parallel, mlc, iqm, ref: depth of the reference point, dose: its text }
 function drawSetup(host, o) {
   const depth = o.layers.reduce((q, l) => q + l[1], 0), end = o.ssd + depth, far = Math.max(end, o.sad), k = 500 / far, top = 16;
   const wide = Math.max(o.phantom / 2, o.half(far), o.mlc ? o.half(40.8) + 7 : 0, o.iqm ? o.half(59) + 4 : 0) * k, cx = Math.max(wide, 70) + 185, y = d => top + d * k, x = v => cx + v * k, right = [];
@@ -388,14 +388,18 @@ function drawSetup(host, o) {
     name(57.3, x(o.half(59) + 4), "IQM");
   }
   const edge = x(o.phantom / 2), same = o.ref !== undefined && o.sad && Math.abs(o.ssd + o.ref - o.sad) < 0.01, iso = tr("isocentre", "Isozentrum"), point = tr("reference point", "Referenzpunkt");
-  if (o.sad) { s += `<path d="M${cx - 9} ${y(o.sad)}h18M${cx} ${y(o.sad) - 9}v18" stroke="#000" stroke-width="1.6"/>`; name(o.sad, cx + 9, same ? `${iso} = ${point}` : `${iso}, ${o.field}`); }
-  else name(o.ssd, edge, `${tr("surface", "Oberfläche")}, ${o.field}`);
-  if (o.ref !== undefined) { s += `<circle cx="${cx}" cy="${y(o.ssd + o.ref)}" r="4.5"/>`; name(o.ssd + o.ref, same ? null : cx + 5, same ? `${o.field}, ${o.dose}` : `${point}, ${o.dose}`); }
+  // field width: a dimension line across the beam in the plane where it is defined; the names of this plane stand below its size
+  const plane = o.sad || o.ssd, fw = o.half(plane) * k;
+  s += `<path d="M${cx - fw} ${y(plane)}H${cx + fw}M${cx - fw} ${y(plane) - 6}v12M${cx + fw} ${y(plane) - 6}v12" stroke="#000" stroke-width="1.8"/>`;
+  name(plane, cx + fw, o.field);
+  if (o.sad) { s += `<path d="M${cx - 7} ${y(o.sad)}h14M${cx} ${y(o.sad) - 9}v18" stroke="#000" stroke-width="1.6"/>`; name(o.sad, null, same ? `${iso} = ${point}` : iso); }
+  else name(o.ssd, null, tr("surface", "Oberfläche"));
+  if (o.ref !== undefined) { s += `<circle cx="${cx}" cy="${y(o.ssd + o.ref)}" r="4.5"/>`; name(o.ssd + o.ref, same ? null : cx + 5, same ? o.dose : `${point}, ${o.dose}`); }
   // names from top to bottom, at least one line apart
   right.sort((a, b) => a.y - b.y);
   let last = -99;
   for (const n of right) {
-    const ty = Math.max(n.y, last + 17), tx = n.y > y(o.ssd) - 1 || ty !== n.y ? Math.max(edge, n.from) + 22 : n.from + 22; last = ty;
+    const ty = Math.max(n.y, last + 17), tx = n.y > y(o.ssd) - 1 || ty !== n.y ? Math.max(edge, n.from ?? 0) + 22 : n.from + 22; last = ty;
     s += (n.from === null ? "" : `<path d="M${n.from + 2} ${n.y}L${tx - 4} ${ty}" stroke="#000" stroke-width="0.7"/>`) + words(tx, ty + 4, n.t);
   }
   // distances on the left

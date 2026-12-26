@@ -54,6 +54,16 @@ dialog.pop h2 { margin-top: 0; }
 dialog.pop .close { position: sticky; top: -.9rem; float: right; margin: -.9rem -1.5rem 0 0; z-index: 2; width: 26px; height: 26px; padding: 0; font: 20px/1 sans-serif; background: #fff; border: 1px solid #9a9a9a; border-radius: 0; cursor: pointer; }
 dialog.pop .katex-display { overflow-x: auto; overflow-y: hidden; }
 #physics .t { cursor: pointer; display: inline-block; transition: background .15s, box-shadow .15s; }
+.find { position: sticky; bottom: -.9rem; z-index: 2; display: flex; justify-content: flex-end; align-items: stretch; margin: 0 -1.5rem -.9rem 0; pointer-events: none; font-size: 14px; }
+.find > * { pointer-events: auto; }
+.find > span { background: #fff; border: 1px solid #9a9a9a; border-right: 0; padding: 3px 8px; }
+.find input[type=text] { width: 11rem; text-align: left; }
+.find .n { display: inline-block; min-width: 3.4rem; }
+.find button { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; }
+.find [hidden] { display: none; }
+#physics mark { background: #ffe58a; color: inherit; }
+#physics mark.now { background: #ffb21a; }
+.tip { position: fixed; z-index: 3; padding: 2px 7px; background: #fff; border: 1px solid #000; font-size: 14px; white-space: nowrap; pointer-events: none; }
 #physics .lit { background: rgba(255, 210, 60, 0.35); box-shadow: 0 0 0 4px rgba(255, 210, 60, 0.35); }
 #physics ul.terms { padding-left: 1.2rem; }
 #physics ul.terms li { margin: 6px 0; }
