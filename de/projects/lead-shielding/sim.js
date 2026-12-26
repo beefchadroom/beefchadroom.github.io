@@ -22,7 +22,7 @@ const METHODS = {
 };
 
 // P: depth z in cm, lateral position y as fraction of the bar height (0 top, 1 bottom)
-const S = { beam: 10, phantom: 30, MU: { 6: 100, 10: 100, 15: 100 }, Es: [15], d: [10, 3, 5], mats: ["water", "lead", "water"], primary: true, scatter: true, secondary: true, electrons: true, gradient: false, P: { z: 13.05, y: 0.5, fixed: true, at: {} } };  // P.fixed: P stays at the dose maximum behind the lead (at: per energy) until it is moved
+const S = { beam: 10, phantom: 30, MU: Object.fromEntries(["6X", "10X", "15X", 6, 10, 15].map(E => [E, 100])), spectrum: true, Es: ["15X"], d: [10, 3, 5], mats: ["water", "lead", "water"], primary: true, head: true, contam: true, scatter: true, secondary: true, electrons: true, gradient: false, P: { z: 13.05, y: 0.5, fixed: true, at: {} } };  // P.fixed: P stays at the dose maximum behind the lead (at: per energy) until it is moved
 let LMAX = 18, YMAX = 30, dragging = false, moving = false, hover = null; // drawn length: total thickness, frozen while dragging
 
 const $ = id => document.getElementById(id);
@@ -31,6 +31,16 @@ const DE = document.documentElement.lang === "de";
 const tr = (en, de) => (DE ? de : en);
 const fx = (v, d) => (DE ? v.toFixed(d).replace(".", ",") : v.toFixed(d));
 const fn = v => (DE ? String(v).replace(".", ",") : String(v));
+// beams: keys of beams.js (spectra) or a single photon energy in MeV; keyOf: of a nominal energy, by the switch "photon spectrum"
+const keyOf = v => (S.spectrum ? v + "X" : +v);
+const beamOf = v => (v in BEAMS ? v : +v), beamName = E => (typeof E === "number" ? `${E} MeV` : BEAMS[E].name);
+// what enters the phantom for the switches: direct and head-scattered photons of a field of width w (cm at 100 cm), see photonsOf;
+// null: none of them. Monoenergetic photons have no head.
+const wide = (E, w) => (typeof E === "number" || Math.abs(w - 10) < 1e-6 ? E : `${E}@${+w.toFixed(3)}`), nominal = id => (typeof id === "number" ? id : id.split("@")[0]);
+const incident = (E, w = S.beam) => (typeof E === "number" ? (S.primary ? E : null) : S.head ? (S.primary ? wide(E, w) : `${E}@${+w.toFixed(3)}-`) : S.primary ? E + "@0" : null);
+const scattering = E => (typeof E === "number" ? E : S.head ? wide(E, S.beam) : E + "@0");  // the photons that scatter in the phantom
+const withContam = E => S.contam && S.electrons && typeof E !== "number" && GEO.ssd >= 60;
+const inOrder = Es => [...Es].sort((a, b) => (typeof a === "number") - (typeof b === "number") || parseFloat(a) - parseFloat(b));
 const matName = k => (DE ? { water: "Wasser", lead: "Blei" }[k] : null) ?? MAT[k].name;
 
 function stack() {
@@ -39,17 +49,11 @@ function stack() {
 
 // Energy deposited per gram per incident fluence at depth z (MeV cm2/g), for the chosen interactions.
 function perFluence(E, z, st, terms, ssd = GEO.ssd) {
-  let path = 0, top = 0, here = null;
-  for (const [m, t] of st) {
-    const x = Math.min(Math.max(z - top, 0), t);
-    if (m) path += MAT[m].rho * muTot(m, E) * x;
-    top += t;
-  }
-  here = materialAt(z, st);
+  const here = materialAt(z, st);
   if (!here) return NaN;
   const invsq = GEO.parallel ? 1 : (100 / (ssd + z)) ** 2;  // fluence per source strength, normalised at 100 cm
   let d = 0;
-  if (terms.primary) d += invsq * Math.exp(-path) * E * MAT[here].men[E];
+  if (terms.primary) for (const [e, share] of photonsOf(E)) d += share * invsq * Math.exp(-pathAt(e, z, st)) * e * MAT[here].men[e];
   return d;
 }
 
@@ -58,10 +62,12 @@ function perFluence(E, z, st, terms, ssd = GEO.ssd) {
 // unfinished one runs at full speed, the finer ones at a small share of the time until it is their turn.
 // get() returns the best result that exists and notes what is still wanted; null: nothing yet.
 const NW = typeof Worker === "function", SHARES = [1, 0.15, 0.05];  // share of the time by place in the queue
+let used = new Set();  // stages of the results in the dose shown (index in stages, -1: none yet)
 let wants = new Map(), pending = false, guess = false;  // wanted since the last draw: job => urgency; pending: the dose is not complete yet; guess: it is estimated from an earlier result
 function get(E, st, ssd, sc) {
   const ready = q => ddReady(E, st, ssd, GEO.parallel, q, sc), stages = sc ? [false, true] : [false, true, "ultra"];
-  stages.forEach((q, i) => { if (!ready(q)) wants.set(JSON.stringify([E, st, ssd, GEO.parallel, q, sc]), i + (sc ? 0.5 : 0)); });
+  const best = stages.findLastIndex(ready); used.add(best);  // once a finer one is there, only the coarse one is still made: the basis while dragging
+  stages.forEach((q, i) => { if (!ready(q) && (i > best || !i)) wants.set(JSON.stringify([E, st, ssd, GEO.parallel, q, sc]), i + (sc?.contam ? 0.3 : sc ? 0.5 : 0)); });
   for (const q of [...stages].reverse()) if (ready(q)) return depthDose(E, st, ssd, GEO.parallel, q, sc);
   return NW ? null : depthDose(E, st, ssd, GEO.parallel, false, sc);
 }
@@ -86,16 +92,16 @@ function work() {
     const list = [...wants].filter(([key]) => !dragging || JSON.parse(key)[4] === false).sort((a, b) => a[1] - b[1]);  // while dragging only the coarse ones
     const levels = [...new Set(list.map(l => Math.floor(l[1])))], first = new Set();
     for (const [key, u] of list) {
-      const [E, , , , q, sc] = JSON.parse(key), slot = [E, q, !!sc].join(), o = workers[slot], share = SHARES[levels.indexOf(Math.floor(u))];
+      const [E, layers, , , q, sc] = JSON.parse(key), slot = [nominal(E), q, sc?.contam ? "contam" : !!sc, ...(layers.length === 1 ? ["reference"] : [])].join(), o = workers[slot], share = SHARES[levels.indexOf(Math.floor(u))];
       if (o?.key === key) { first.add(slot); if (o.share !== share) o.w.postMessage({ share: (o.share = share) }); continue; }
-      // a job that nobody waits for any more gives way; coarse ones finish, they are the basis while dragging
-      if (first.has(slot) || (o?.key && (q === false || wants.has(o.key)))) continue;
+      // a job that nobody waits for any more gives way; while dragging the coarse ones finish, they are the basis
+      if (first.has(slot) || (o?.key && ((q === false && dragging) || wants.has(o.key)))) continue;
       first.add(slot); start(slot, key, share);
     }
     // unneeded jobs that no new one has replaced
     for (const o of Object.values(workers)) if (o.key && !wants.has(o.key) && o.share !== 0.02 && JSON.parse(o.key)[4] !== false) o.w.postMessage({ share: (o.share = 0.02) });
     // the coarse worker of each energy fills its tables once, ready for dragging
-    for (const E of S.Es) if (!workers[[E, false, false].join()]) start([E, false, false].join(), JSON.stringify([E, stack(), GEO.ssd, GEO.parallel, false]), 1);
+    for (const E of S.Es) if (!workers[[E, false, false].join()]) start([E, false, false].join(), JSON.stringify([incident(E) ?? E, stack(), GEO.ssd, GEO.parallel, false]), 1);
   }, dragging ? 0 : 30);
 }
 // at most one redraw per frame while something is dragged
@@ -116,14 +122,20 @@ let turn = 0;
 // Reference point [ssd, depth] for energy E; "dmax" is the maximum of the full-model depth dose in water.
 const refScat = (ssd = REF.ssd) => ({ w: REF.field, sad: REF.sad || ssd, H: 15, c: true, s: true });  // reference phantom 30 cm wide
 const DMAX = { ...CALIB.dmax };
+// contaminant electrons of the reference field at shallow depths; null: not known yet
+function refContam(E, st, ssd, depth = 0) {
+  if (typeof E === "number" || depth > 8 || ssd < 60) return () => 0;
+  const dc = get(E, st, ssd, { contam: true });
+  return dc && (z => ddAtY(dc, z, 0, REF.field / 2 * (ssd + z) / (REF.sad || ssd)));
+}
 function refPoint(E) {  // null: not known yet
   let depth = REF.depth;
   if (depth === "dmax") {
     const ssd = REF.sad ? REF.sad - 3 : REF.ssd, key = [E, ssd, REF.field, REF.sad, GEO.parallel].join();
     if (!DMAX[key]) {
-      const st = [["water", 30]], dd = get(E, st, ssd, undefined), ds = get(E, st, ssd, refScat(ssd));
-      if (!dd || !ds) return null;
-      const at = j => dd.D[j] + ddLin(ds, (dd.edges[j] + dd.edges[j + 1]) / 2);
+      const st = [["water", 30]], id = wide(E, REF.field * 100 / (REF.sad || ssd)), dd = get(id, st, ssd, undefined), ds = get(id, st, ssd, refScat(ssd)), c = refContam(E, st, ssd);
+      if (!dd || !ds || !c) return null;
+      const at = j => { const z = (dd.edges[j] + dd.edges[j + 1]) / 2; return dd.D[j] + ddLin(ds, z) + c(z); };
       let best = 0;
       for (let j = 1; j < dd.N; j++) if (at(j) > at(best)) best = j;
       DMAX[key] = Math.round((dd.edges[best] + dd.edges[best + 1]) / 2 * 100) / 100;
@@ -140,10 +152,10 @@ function calibration(E) {
   if (rp) {
     const [ssd, depth] = rp, stored = CALIB.cal[[E, ssd, depth, REF.field, REF.sad, GEO.parallel].join()];
     if (stored) return (lastCal[E] = stored / REF.cgy);
-    const st = [["water", depth + 10]], dd = get(E, st, ssd, undefined), ds = get(E, st, ssd, refScat(ssd));
-    if (dd && ds) {
+    const st = [["water", depth + 10]], id = wide(E, REF.field * 100 / (REF.sad || ssd)), dd = get(id, st, ssd, undefined), ds = get(id, st, ssd, refScat(ssd)), c = refContam(E, st, ssd, depth);
+    if (dd && ds && c) {
       const h = GEO.parallel ? REF.field / 2 : REF.field / 2 * (ssd + depth) / (REF.sad || ssd);
-      return (lastCal[E] = (ddAtY(dd, depth, 0, h) + ddLin(ds, depth)) / REF.cgy);
+      return (lastCal[E] = (ddAtY(dd, depth, 0, h) + ddLin(ds, depth) + c(depth)) / REF.cgy);
     }
   }
   pending = true;
@@ -156,11 +168,12 @@ const halfBeam = z => (GEO.parallel ? S.beam / 2 : S.beam / 2 * (GEO.ssd + z) / 
 // Dose to the local medium at depth z, lateral y (cm from the central axis) in cGy for S.MU[E] monitor units.
 // Primary photons exist only inside the beam; scattered ones also outside, depending on beam and phantom width.
 const barScat = () => ({ w: S.beam, sad: GEO.sad, H: S.phantom / 2, c: S.scatter, s: S.secondary });
-const isCoarse = () => S.electrons && (dragging || (S.primary && !S.Es.every(E => ddReady(E, stack(), GEO.ssd, GEO.parallel, true))));
+const isCoarse = () => S.electrons && (dragging || !S.Es.every(E => incident(E) === null || ddReady(incident(E), stack(), GEO.ssd, GEO.parallel, true)));
 
 // The last computed results are kept: until the new ones are there (and while dragging) they are carried over to the new
 // layers: at the same distance from the front of the layer (build-up), close to its end at the same distance from the end (backscatter).
-const lastPrim = {}, lastShare = {};
+const lastPrim = {}, lastShare = {}, lastContam = {};
+const primKind = () => [S.primary, S.head].join();
 const matKey = st => st.map(l => l[0]).join();
 function oldDepth(old, st, z) {  // the depth in the old layers that corresponds to z in the new ones
   let top = 0, to = 0, i = 0;
@@ -169,12 +182,13 @@ function oldDepth(old, st, z) {  // the depth in the old layers that corresponds
   return to + (t - x < b ? t0 - (t - x) : Math.min(x, t0 - b));
 }
 
-function depthPath(E, z, st) {  // mean free paths from the surface to depth z
+const depthPath = (E, z, st) => -Math.log(photonsOf(E).reduce((s, [e, share]) => s + share * Math.exp(-pathAt(e, z, st)), 0));  // spectrum: from the transmitted share
+function pathAt(E, z, st) {  // mean free paths from the surface to depth z for the photon energy E
   let path = 0, top = 0;
   for (const [m, t] of st) { if (m) path += MAT[m].rho * muTot(m, E) * Math.min(Math.max(z - top, 0), t); top += t; }
   return path;
 }
-const usable = (E, st) => NW && lastPrim[E] && lastPrim[E].parallel === GEO.parallel && matKey(lastPrim[E].st) === matKey(st);
+const usable = (E, st) => NW && lastPrim[E] && lastPrim[E].kind === primKind() && lastPrim[E].parallel === GEO.parallel && matKey(lastPrim[E].st) === matKey(st);
 // primary dose with electron transport as (z, y, beam half-width) => dose; without a result (dd) for these layers: the last
 // one at the corresponding depth, times the ratio of the doses without electron transport
 function primary(E, st, dd) {
@@ -182,44 +196,60 @@ function primary(E, st, dd) {
   const P0 = lastPrim[E];
   let ez = NaN, eo = 0, ef = 0;
   return (z, y, h) => {
-    if (z !== ez) { ez = z; eo = oldDepth(P0.st, st, z); ef = perFluence(E, z, st, { primary: true }) / perFluence(E, eo, P0.st, { primary: true }, P0.ssd); }
+    if (z !== ez) { ez = z; eo = oldDepth(P0.st, st, z); ef = perFluence(incident(E), z, st, { primary: true }) / perFluence(P0.src, eo, P0.st, { primary: true }, P0.ssd); }
     return ef * ddAtY(P0.dd, eo, y, h);
   };
 }
-const shareKind = () => [S.mats, S.scatter, S.secondary, S.electrons].join();
+const shareKind = () => [S.mats, S.head, S.scatter, S.secondary, S.electrons].join();
 const shareOf = ds => ({ at: z => (S.electrons ? ddLin(ds, z) : kermaAt(ds.field, z)), prof: (z, u) => scatterProfile(ds.field, z, u) });
 // a result that arrives while dragging belongs to layers just left behind: it is the new basis for carrying over
-function basis([E, st, ssd, parallel, , sc], dd) {
+function basis([src, st, ssd, parallel, , sc], dd) {
   if (ssd !== GEO.ssd || parallel !== GEO.parallel || matKey(st) !== matKey(stack())) return;
-  if (!sc) lastPrim[E] = { st, ssd, parallel, dd };
-  else if (JSON.stringify(sc) === JSON.stringify(barScat()) && usable(E, st)) {
-    const own = ddReady(E, st, ssd, parallel, false) ? depthDose(E, st, ssd, parallel, false) : null, f = primary(E, st, own);
-    lastShare[E] = { st, kind: shareKind(), prim: z => (S.electrons ? f(z, 0, 1e3) : perFluence(E, z, st, { primary: true })), other: shareOf(dd) };
-  }
+  const E = nominal(src);
+  if (sc?.contam) lastContam[E] = { st, dd };
+  else if (!sc) { if (src === incident(E)) lastPrim[E] = { st, ssd, parallel, dd, src, kind: primKind() }; }
+  else if (JSON.stringify(sc) === JSON.stringify(barScat()) && src === scattering(E)) lastShare[E] = { st, kind: shareKind(), base: z => perFluence(src, z, st, { primary: true }), other: shareOf(dd) };
 }
 
+// other materials than in the last results: the stored results of the start set-up with the new materials are the basis
+function seed(E, st) {
+  const st0 = [10, 3, 5].map((t, i) => [st[i][0], t]), have = (src, sc) => src !== null && ["ultra", true, false].find(q => ddReady(src, st0, GEO.ssd, GEO.parallel, q, sc));
+  for (const [src, sc, old] of [[incident(E), undefined, lastPrim], [scattering(E), barScat(), lastShare], [incident(E), { contam: true }, lastContam]]) {
+    if (old[E] && matKey(old[E].st) === matKey(st)) continue;
+    const q = have(src, sc);
+    if (q !== undefined && q !== null) basis([src, st0, GEO.ssd, GEO.parallel, q, sc], depthDose(src, st0, GEO.ssd, GEO.parallel, q, sc));
+  }
+}
 // doseMap(E) gives (z, y) => dose with the transport results looked up once
 function doseMap(E, st = stack()) {
+  seed(E, st);
   const k = S.MU[E] / calibration(E);  // each energy has its own MU and its own calibration
   // primary photons and their electrons
-  const dd = get(E, st, GEO.ssd);
-  if (dd) lastPrim[E] = { st, ssd: GEO.ssd, parallel: GEO.parallel, dd };
-  let open = S.electrons && !dd && !usable(E, st);  // parts still missing: no dose is shown, only the materials
-  if (S.electrons && !dd && !open) guess = true;
-  const withEl = primary(E, st, dd), prim = z => (S.electrons ? withEl(z, 0, 1e3) : perFluence(E, z, st, { primary: true }));
+  const src = incident(E), dd = src !== null && get(src, st, GEO.ssd);
+  if (dd) lastPrim[E] = { st, ssd: GEO.ssd, parallel: GEO.parallel, dd, src, kind: primKind() };
+  let open = src !== null && S.electrons && !dd && !usable(E, st);  // parts still missing: no dose is shown, only the materials
+  if (src !== null && S.electrons && !dd && !open) guess = true;
+  const withEl = src !== null && !open ? primary(E, st, dd) : () => 0, prim = z => (src === null ? 0 : perFluence(src, z, st, { primary: true }));
   // the other photons: with their electrons, or (without electron transport) absorbed on the spot
   let other = null;
   if ((S.scatter || S.secondary) && S.beam > 0) {
-    const sc = barScat(), ds = get(E, st, GEO.ssd, sc), kind = shareKind();
+    const sc = barScat(), from = scattering(E), ds = get(from, st, GEO.ssd, sc), kind = shareKind(), base = z => perFluence(from, z, st, { primary: true });
     if (ds) {
       other = shareOf(ds);
-      if (dd) lastShare[E] = { st, kind, prim, other };
+      lastShare[E] = { st, kind, base, other };
     } else if (lastShare[E]?.kind === kind) {
       const L = lastShare[E], old = z => oldDepth(L.st, st, z);
       guess = true;
       // their share of the dose grows about in proportion to the mean free paths passed (build-up factor)
-      other = { at: z => { const o = old(z), p0 = depthPath(E, o, L.st); return prim(z) * L.other.at(o) / L.prim(o) * (p0 > 0 ? depthPath(E, z, st) / p0 : 1); }, prof: (z, u) => L.other.prof(old(z), u) };
+      other = { at: z => { const o = old(z), p0 = depthPath(E, o, L.st); return base(z) * L.other.at(o) / L.base(o) * (p0 > 0 ? depthPath(E, z, st) / p0 : 1); }, prof: (z, u) => L.other.prof(old(z), u) };
     } else open = true;
+  }
+  // electrons released in the IQM and in the air in front of the phantom; while they are computed, those of the last layers
+  let extra = null;
+  if (withContam(E) && S.beam > 0) {
+    const dc = get(E, st, GEO.ssd, { contam: true }), L = lastContam[E], f = photonsOf(scattering(E)).reduce((q, p) => q + p[1], 0);
+    if (dc) { lastContam[E] = { st, dd: dc }; extra = (z, y, h) => f * ddAtY(dc, z, y, h); }
+    else { guess = true; if (L && matKey(L.st) === matKey(st)) extra = (z, y, h) => f * ddAtY(L.dd, oldDepth(L.st, st, z), y, h); }
   }
   if (open) { pending = true; return Object.assign(z => (materialAt(z, st) ? 0 : NaN), { open }); }
   let lz = NaN, onAx = 0, flat = 0, h = 0, here = null;  // what depends on z only is kept from pixel to pixel
@@ -228,10 +258,10 @@ function doseMap(E, st = stack()) {
     if (z !== lz) {
       lz = z; h = halfBeam(z); here = materialAt(z, st);
       onAx = other && here ? k * other.at(z) : 0;
-      flat = !S.electrons && here && S.primary ? k * prim(z) : 0;
+      flat = !S.electrons && here ? k * prim(z) : 0;
     }
     if (!here) return NaN;
-    const d = !S.primary ? 0 : S.electrons ? k * withEl(z, y, h) : Math.abs(y) <= h ? flat : 0;
+    const d = (src === null ? 0 : S.electrons ? k * withEl(z, y, h) : Math.abs(y) <= h ? flat : 0) + (extra ? k * extra(z, y, h) : 0);
     return other ? d + onAx * other.prof(z, Math.abs(y) / Math.min(h, S.phantom / 2)) : d;
   };
 }
@@ -304,10 +334,10 @@ const num = s => parseFloat(String(s).replace(",", "."));
 
 function build() {
   buildMU();
-  const Es = [...S.Es].sort((a, b) => a - b);
+  const Es = inOrder(S.Es);
   $("bars").innerHTML = Es.map(E => `<div class="row">
     <div class="side left"><input class="beamw" type="text" inputmode="decimal"> cm<div class="vhandle" data-w="beam"><div class="vline beam"></div></div></div>
-    <div class="bar" data-e="${E}"><canvas></canvas><div class="elabel">${E} MeV</div>
+    <div class="bar" data-e="${E}"><canvas></canvas><div class="elabel">${beamName(E)}</div>
     <div class="handle" data-i="0"></div><div class="handle" data-i="1"></div><div class="handle" data-i="2"></div>
     <div class="pball"></div><div class="vresize"></div></div>
     <div class="side right"><div class="vhandle" data-w="phantom"><div class="vline phantom"></div></div><input class="phantomw" type="text" inputmode="decimal"> cm</div></div>`).join("");
@@ -347,27 +377,42 @@ function build() {
 // the values follow in the next frame, so the point never waits for them
 let readPending = false;
 function point(now = false) {
-  $("bars").querySelectorAll(".pball").forEach(p => { p.style.left = `${xOf(pz(+p.closest(".bar").dataset.e))}px`; p.style.top = `${S.P.y * 100}%`; });
+  $("bars").querySelectorAll(".pball").forEach(p => { p.style.left = `${xOf(pz(beamOf(p.closest(".bar").dataset.e)))}px`; p.style.top = `${S.P.y * 100}%`; });
   if (now) return readout();
   if (!readPending) { readPending = true; requestAnimationFrame(() => { readPending = false; readout(); }); }
 }
 function readout() {
-  $("result").innerHTML = [...S.Es].sort((a, b) => a - b).map(E => {
+  $("result").innerHTML = inOrder(S.Es).map(E => {
     const dp = S.P.fixed && !poiLayers().layers.length ? NaN : dose(E, pz(E), yCm(S.P.y));  // none in a gap or with nothing behind the lead
     const dh = hover && dose(E, hover.z, yCm(hover.y));
     const h = hover && Number.isFinite(dh) ? `<span class="h">D(${fx(hover.z, 1)} cm) = ${fx(dh, 1)} cGy</span>` : "";
-    return `<div><span class="e">${E} MeV</span>D(<span class="ballsym"></span>) ${guess ? "≈" : "="} ${pending ? `<span class="muted">${tr("computing …", "rechnet …")}</span>` : `<b>${Number.isFinite(dp) ? fx(dp, 1) : "–"}</b> cGy${h}`}</div>`;
+    return `<div><span class="e">${beamName(E)}</span>D(<span class="ballsym"></span>) ${guess ? "≈" : "="} ${pending ? `<span class="muted">${tr("computing …", "rechnet …")}</span>` : `<b>${Number.isFinite(dp) ? fx(dp, 1) : "–"}</b> cGy${h}`}</div>`;
   }).join("");
 
 }
 
+// the grid of the dose shown: that of the primary photons, or a coarser one still in use for the others
+function gridNow() {
+  const q = [null, "coarse", used.has(1) && !used.has(2) ? "fine" : "ultra", "ultra"][Math.min(...used, 2) + 1];
+  const name = { coarse: tr("coarse", "grob"), fine: tr("fine", "fein"), ultra: tr("finest", "feinst") }[q], e = q ? slabs(stack(), GRID[q]) : [], d = e.slice(1).map((z, i) => 10 * (z - e[i]));
+  $("gridnow").textContent = !S.electrons ? "–" : q ? `${name}, ${fx(Math.min(...d), 2)}–${fx(Math.max(...d), 2)} mm` : "…";
+}
+// results of the start set-up, kept on the site (stored-*.js): loaded when a beam is switched on
+const asked = new Set();
+function stored() {
+  for (const E of S.Es) if (!asked.has(E)) {
+    asked.add(E);
+    const s = document.createElement("script"); s.src = `stored-${E}.js`; s.onload = drawSoon; document.head.append(s);
+  }
+}
 function draw() {
+  stored(); used = new Set();
   wants = new Map(); pending = guess = false;
   if (!dragging) { LMAX = Math.max(total(), 0.1); YMAX = S.phantom; }
   S.P.z = Math.min(S.P.z, total());
   const bars = [...$("bars").querySelectorAll(".bar")];
   const dpr = dragging ? 1 : devicePixelRatio || 1;  // while dragging on fewer pixels
-  const maps = bars.map(b => doseMap(+b.dataset.e));
+  const maps = bars.map(b => doseMap(beamOf(b.dataset.e)));
   if (S.P.fixed) bars.forEach((b, k) => { if (!maps[k].open) S.P.at[b.dataset.e] = dmaxBehind(maps[k]); });
   const all = bars.map((b, k) => {
     const n = Math.ceil(b.clientWidth * dpr);
@@ -461,12 +506,16 @@ function draw() {
   SCALE_LO = lo; SCALE_HI = max;
 
   point(true);
+  gridNow();
+  if (typeof refFigure === "function" && $("refpop").open) refFigure();
   work();
 
   $("mus").querySelectorAll("input").forEach(i => { if (document.activeElement !== i) i.value = S.MU[i.dataset.e]; });
-  ["a", "b", "c"].forEach((k, i) => { if (document.activeElement !== $(k)) $(k).value = fx(S.d[i], 1); });
+  ["a", "b", "c"].forEach((k, i) => { if (document.activeElement !== $(k)) $(k).value = fx(S.d[i], Math.max(1, (String(+S.d[i].toFixed(3)).split(".")[1] || "").length)); });  // 1 to 3 decimals
   S.mats.forEach((m, i) => { if (document.activeElement !== $(`m${i}`)) $(`m${i}`).value = m; });
-  document.querySelectorAll("#energy input").forEach(b => (b.checked = S.Es.includes(+b.value)));
+  document.querySelectorAll("#energy input").forEach(b => (b.checked = S.Es.includes(keyOf(b.value))));
+  for (const id of ["head", "contam"]) $(id).disabled = !S.spectrum || (id === "contam" && !S.electrons);  // need the head and the spectrum
+  document.querySelectorAll("#energy .unit").forEach(u => (u.textContent = S.spectrum ? "MV" : "MeV"));
   dragging ? benDot() : benefitGraph();  // while dragging only the point moves
 }
 
@@ -521,23 +570,31 @@ function wire(bar) {
 }));
 // one MU box per active energy, in ascending order
 function buildMU() {
-  $("mus").innerHTML = [...S.Es].sort((a, b) => a - b).map(E => `<label><input type="text" inputmode="decimal" data-e="${E}"> ${tr("MU at", "MU bei")} ${E} MeV</label>`).join("");
+  $("mus").innerHTML = inOrder(S.Es).map(E => `<label><input type="text" inputmode="decimal" data-e="${E}"> ${tr("MU at", "MU bei")} ${beamName(E)}</label>`).join("");
 }
 $("mus").addEventListener("input", e => { const v = num(e.target.value); if (Number.isFinite(v) && v >= 0) { S.MU[e.target.dataset.e] = v; draw(); } });
 $("energy").addEventListener("change", e => {
-  const E = +e.target.value;
+  const E = keyOf(e.target.value);
   S.Es = e.target.checked ? [...S.Es, E] : S.Es.filter(x => x !== E);
   if (!S.Es.length) S.Es = [E];  // at least one bar
   build();
 });
+$("spectrum").addEventListener("change", e => {  // the same energies and MU, as spectra or monoenergetic
+  const MU = S.Es.map(E => S.MU[E]);
+  S.spectrum = e.target.checked;
+  S.Es = S.Es.map((E, i) => { const k = keyOf(parseFloat(E)); S.MU[k] = MU[i]; return k; });
+  build();
+});
 $("primary").addEventListener("change", e => { S.primary = e.target.checked; draw(); });
+$("head").addEventListener("change", e => { S.head = e.target.checked; draw(); });
+$("contam").addEventListener("change", e => { S.contam = e.target.checked; draw(); });
 $("scatter").addEventListener("change", e => { S.scatter = e.target.checked; draw(); });
 $("secondary").addEventListener("change", e => { S.secondary = e.target.checked; draw(); });
 $("electrons").addEventListener("change", e => { S.electrons = e.target.checked; draw(); });
 $("gradient").addEventListener("change", e => { S.gradient = e.target.checked; draw(); });
 // material of each layer, chosen where its name is
 [0, 1, 2].forEach(i => {
-  $(`m${i}`).innerHTML = [...Object.keys(MAT).map(k => `<option value="${k}">${matName(k)}</option>`), `<option value="gap">${tr("gap", "Spalt")}</option>`].join("");
+  $(`m${i}`).innerHTML = [...Object.keys(MAT).filter(k => !MAT[k].hidden).map(k => `<option value="${k}">${matName(k)}</option>`), `<option value="gap">${tr("vacuum", "Vakuum")}</option>`].join("");
   $(`m${i}`).addEventListener("change", () => { S.mats[i] = $(`m${i}`).value; draw(); });
 });
 // calibration and beam geometry pop-ups with editable values
@@ -568,7 +625,6 @@ document.querySelectorAll("[data-ref], [data-geo]").forEach(i => i.addEventListe
 for (const [link, dlg] of [["reflink", "refpop"], ["geolink", "geopop"]]) {
   $(link).addEventListener("click", e => { e.preventDefault(); fillSpecs(); $(dlg).showModal(); });
   $(dlg).querySelector(".close").addEventListener("click", () => $(dlg).close());
-  $(dlg).addEventListener("click", e => { if (e.target === $(dlg)) $(dlg).close(); });
 }
 fillSpecs();
 // colour table editor: double-click the scale
@@ -613,11 +669,10 @@ $("fixon").addEventListener("change", e => {
 }));
 document.querySelector(".scale").addEventListener("dblclick", () => { fillLevels(); $("scalepop").showModal(); });
 $("scalepop").querySelector(".close").addEventListener("click", () => $("scalepop").close());
-$("scalepop").addEventListener("click", e => { if (e.target === $("scalepop")) $("scalepop").close(); });
 
 // lead benefit graph: lead thickness above which the dose maximum in the water behind it is below the one behind a gap (benefit.js);
-// with one energy, the ratio D_max(lead) / D_max(gap) as a colour wash (blue below 1, red above, log scale to 1/2 and 2)
-const BEN = { X0: 52, X1: 404, Y0: 254, Y1: 10, ax: 40, img: {} };
+// with one energy, the ratio D_max(lead) / D_max(gap) as a gradient (blue below 1, red above, log scale to 2/3 and 1.5)
+const BEN = { X0: 52, X1: 404, Y0: 254, Y1: 10, ax: 40, img: {}, rows: {} };
 // smooth curve through points without overshoot (monotone cubic, Fritsch-Carlson 1980)
 function smooth(x, y) {
   const n = x.length, h = [], d = [], m = [];
@@ -636,10 +691,15 @@ function smooth(x, y) {
 }
 const benCurve = E => smooth(BENEFIT.a, BENEFIT.t[E]);  // through the calculated points
 const benColour = l => {  // l: log2 of the ratio
-  const v = Math.max(-1, Math.min(1, l)), c = v < 0 ? [40, 90, 210] : [210, 40, 40], f = Math.abs(v);
+  const v = Math.max(-1, Math.min(1, l / Math.log2(1.5))), c = v < 0 ? [40, 90, 210] : [210, 40, 40], f = Math.abs(v);
   return c.map(x => Math.round(255 + (x - 255) * f));
 };
-function benImage(E, tmax) {  // colour wash as a data URL, made once per energy and scale
+// log2 of D_max(lead) / D_max(gap), smooth along both axes (lead on a log scale; no lead gives 1): for a depth of water, a function of the lead
+const benRatio = E => {
+  const B = BENEFIT, rows = (BEN.rows[E] ??= B.ts.map((_, j) => smooth(B.a, B.r[E].map(v => Math.log2(v[j]))))), lt = B.ts.map(Math.log);
+  return a => { const f = smooth(lt, rows.map(g => g(a))); return t => (t > 0 ? f(Math.log(t)) * Math.min(t / B.ts[0], 1) : 0); };
+};
+function benImage(E, tmax) {  // gradient as a data URL, made once per energy and scale
   const key = E + "/" + tmax;
   if (key in BEN.img) return BEN.img[key];
   const W = 2 * (BEN.X1 - BEN.X0), H = 2 * (BEN.Y0 - BEN.Y1), cv = document.createElement("canvas");
@@ -647,25 +707,28 @@ function benImage(E, tmax) {  // colour wash as a data URL, made once per energy
   const ctx = cv.getContext && cv.getContext("2d");
   if (!ctx) return (BEN.img[key] = "");
   const im = ctx.createImageData(W, H);
-  // log of the ratio, smooth along both axes (lead on a log scale; no lead gives 1)
-  const B = BENEFIT, rows = B.ts.map((_, j) => smooth(B.a, B.r[E].map(v => Math.log2(v[j])))), lt = B.ts.map(Math.log);
+  const ratio = benRatio(E);
   for (let x = 0; x < W; x++) {
-    const col = smooth(lt, rows.map(f => f(BEN.ax * (x + 0.5) / W)));
+    const col = ratio(BEN.ax * (x + 0.5) / W);
     for (let y = 0; y < H; y++) {
-      const t = tmax * (1 - (y + 0.5) / H), c = benColour(col(Math.log(t)) * Math.min(t / B.ts[0], 1)), k = 4 * (y * W + x);
+      const t = tmax * (1 - (y + 0.5) / H), c = benColour(col(t)), k = 4 * (y * W + x);
       im.data[k] = c[0]; im.data[k + 1] = c[1]; im.data[k + 2] = c[2]; im.data[k + 3] = 255;
     }
   }
   ctx.putImageData(im, 0, 0);
   return (BEN.img[key] = cv.toDataURL());
 }
+function benTop(Es) {  // end of the lead axis: the lines lie roughly in the middle
+  const t = Es.flatMap(E => BENEFIT.t[E]), lo = Math.min(...t), hi = Math.max(...t), v = Math.max(0.93 * (lo + hi), 1.25 * hi);
+  return [0.5, 0.6, 0.8, 1, 1.2, 1.5, 2, 2.5, 3, 3.5].find(q => q >= v) ?? 3.5;
+}
 function benefitGraph() {  // Origin-style frame: box, inward major and minor ticks on all four sides, light grid
-  const B = BENEFIT, { X0, X1, Y0, Y1, ax } = BEN, Es = [...S.Es].sort((p, q) => p - q).filter(E => E in B.t);
-  const tmax = 3.5;
+  const B = BENEFIT, { X0, X1, Y0, Y1, ax } = BEN, Es = inOrder(S.Es).filter(E => E in B.t);
+  const tmax = benTop(Es);
   const x = a => X0 + (X1 - X0) * a / ax, y = t => Y0 - (Y0 - Y1) * t / tmax;
-  const ty = tmax > 3 ? 1 : 0.5, one = Es.length === 1;
+  const ty = tmax > 2.5 ? 1 : tmax > 1.2 ? 0.5 : tmax > 0.6 ? 0.2 : 0.1, one = Es.length === 1;
   const seq = (top, d) => Array.from({ length: Math.floor(top / d + 1e-9) + 1 }, (_, k) => +(k * d).toFixed(6));
-  const xs = seq(ax, 5), xm = seq(ax, 1), ys = seq(tmax, ty), ym = seq(tmax, ty / 5);
+  const xs = seq(ax, 5), xm = seq(ax, 1), ys = seq(tmax, ty), ym = seq(tmax, ty / (ty === 0.2 ? 4 : 5));
   let s = "";
   if (one) { const url = benImage(Es[0], tmax); if (url) s += `<image href="${url}" x="${X0}" y="${Y1}" width="${X1 - X0}" height="${Y0 - Y1}" preserveAspectRatio="none"/>`; }
   s += `<g stroke="#000" stroke-opacity="0.08" stroke-width="0.6">`;
@@ -675,17 +738,27 @@ function benefitGraph() {  // Origin-style frame: box, inward major and minor ti
   xs.filter(a => a > 0 && a < ax).forEach(a => (s += `<path d="M${x(a)} ${Y0}V${Y1}"/>`));
   ys.filter(t => t > 0 && t < tmax).forEach(t => (s += `<path d="M${X0} ${y(t)}H${X1}"/>`));
   s += `</g><g stroke="#000" fill="none">`;
-  const curve = E => { const f = benCurve(E); return Array.from({ length: 401 }, (_, i) => `${x(i * ax / 400).toFixed(2)} ${y(f(i * ax / 400)).toFixed(2)}`).join("L"); };
-  for (const E of Es) s += `<path stroke-width="2.5" stroke-linejoin="round" d="M${curve(E)}"/>`;
+  const curve = E => {  // no line where any lead lowers the maximum
+    const f = benCurve(E); let d = "", pen = false;
+    for (let i = 0; i <= 800; i++) { const a = i * ax / 800, t = f(a); if (t > 0) d += `${pen ? "L" : "M"}${x(a).toFixed(2)} ${y(t).toFixed(2)}`; pen = t > 0; }
+    return d;
+  };
+  for (const E of Es) s += `<path stroke-width="2.5" stroke-linejoin="round" d="${curve(E)}"/>`;
   s += `<rect x="${X0}" y="${Y1}" width="${X1 - X0}" height="${Y0 - Y1}" stroke-width="1.5"/><g stroke-width="1.2">`;
   xm.forEach(a => { const L = xs.includes(a) ? 7 : 4; s += `<path d="M${x(a)} ${Y0}v${-L}M${x(a)} ${Y1}v${L}"/>`; });
   ym.forEach(t => { const L = ys.some(v => Math.abs(v - t) < 1e-9) ? 7 : 4; s += `<path d="M${X0} ${y(t)}h${L}M${X1} ${y(t)}h${-L}"/>`; });
   s += `</g></g><g font-family="Arial, Helvetica, sans-serif" font-size="13" text-anchor="middle">`;
   xs.forEach(a => (s += `<text x="${x(a)}" y="${Y0 + 17}">${a}</text>`));
   ys.forEach(t => (s += `<text x="${X0 - 6}" y="${y(t) + 4.5}" text-anchor="end">${fn(t)}</text>`));
-  for (const E of Es) s += `<text x="${X1 - 8}" y="${y(B.t[E].at(-1)) - 7}" text-anchor="end">${E} MeV</text>`;
-  s += `<text x="${(X0 + X1) / 2}" y="${Y0 + 36}" font-size="14">${tr("water before the lead (cm)", "Wasser vor dem Blei (cm)")}</text>`;
-  s += `<text transform="translate(14 ${(Y0 + Y1) / 2}) rotate(-90)" font-size="14">${tr("lead (cm)", "Blei (cm)")}</text></g>`;
+  for (const E of Es) s += `<text x="${X1 - 8}" y="${y(B.t[E].at(-1)) - 7}" text-anchor="end">${beamName(E)}</text>`;
+  s += `<text x="${(X0 + X1) / 2}" y="${Y0 + 36}" font-size="14">${tr("water depth in front of the lead (cm)", "Wassertiefe vor dem Blei (cm)")}</text>`;
+  s += `<text transform="translate(14 ${(Y0 + Y1) / 2}) rotate(-90)" font-size="14">${tr("lead thickness (cm)", "Bleidicke (cm)")}</text></g>`;
+  // legend: curve of every beam, colour of the ratio, set-up
+  const D = r => `D<tspan dy="3" font-size="9">max</tspan><tspan dy="-3">${r}</tspan>`, water = S.mats.join() === "water,lead,water";
+  const items = [[`${D(tr(" equal", " gleich"))}`, `<path d="M0 0h22" stroke="#000" stroke-width="2.5"/>`], ...(one ? [[D(tr(" higher with lead", " mit Blei höher")), `<rect y="-5" width="22" height="10" fill="rgb(${benColour(0.47)})"/>`], [D(tr(" lower with lead", " mit Blei niedriger")), `<rect y="-5" width="22" height="10" fill="rgb(${benColour(-0.47)})"/>`]] : []), ...(water ? Es.map(E => [`${D(tr(" ratio", "-Verhältnis"))}${one ? "" : " " + beamName(E)} = <tspan class="benratio" data-e="${E}"></tspan>`, `<circle cx="11" r="4.5" fill="#fff" stroke="#000" stroke-width="1.8"/>`]) : [])], lw = one || !water ? 146 : 200;
+  s += `<g font-family="Arial, Helvetica, sans-serif" font-size="11"><rect x="${X1 - 10 - lw}" y="${Y1 + 10}" width="${lw}" height="${items.length * 15 + 7}" fill="#fff" stroke="#000" stroke-width="0.8"/>`;
+  items.forEach(([t, mark], i) => (s += `<g transform="translate(${X1 - 3 - lw} ${Y1 + 21 + 15 * i})">${mark}<text x="28" y="4">${t}</text></g>`));
+  s += "</g>";
   // the set-up as a point that can be dragged; beyond the axes it stays on the frame, in grey
   BEN.tmax = tmax;
   if (S.mats.join() === "water,lead,water") s += `<circle r="5" stroke="#000" stroke-width="1.8"/><circle class="bendot" r="13" fill="none" pointer-events="all"/>`;
@@ -695,7 +768,11 @@ function benefitGraph() {  // Origin-style frame: box, inward major and minor ti
 }
 function benDot() {
   const { X0, X1, Y0, Y1, ax, tmax } = BEN, [a, t] = S.d;
-  document.querySelectorAll("#bengraph circle, #benbig circle").forEach(c => {
+  document.querySelectorAll(".benratio").forEach(e => {  // ratio at the point; none outside the calculated range
+    const E = keyOf(parseFloat(e.dataset.e));
+    e.textContent = a > ax || t > BENEFIT.ts.at(-1) ? "–" : fx(2 ** benRatio(E)(a)(t), 2);
+  });
+  document.querySelectorAll("#bengraph > circle, #benbig > circle").forEach(c => {
     c.setAttribute("cx", X0 + (X1 - X0) * Math.min(a, ax) / ax);
     c.setAttribute("cy", Y0 - (Y0 - Y1) * Math.min(t, tmax) / tmax);
     if (!c.classList.contains("bendot")) c.setAttribute("fill", a > ax || t > tmax ? "#bbb" : "#fff");
@@ -713,21 +790,32 @@ function benSave(blob, name) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
-// dragging the point changes the water before the lead and the lead thickness
-let benDragged = false;  // the click that ends a drag must not open the large view
+// a click in the graph moves the point there, holding drags it: water before the lead and lead thickness; a double click opens the
+// large view and leaves the set-up as it was
+let benBefore = null;  // { t, d }: time of the first click and the set-up before it
 for (const id of ["bengraph", "benbig"]) {
   const svg = $(id);
   svg.addEventListener("pointerdown", ev => {
-    benDragged = false;
-    if (!ev.target.classList.contains("bendot")) return;
+    const { X0, X1, Y0, Y1, ax, tmax } = BEN, r = svg.getBoundingClientRect(), k = 420 / r.width, dot = ev.target.classList.contains("bendot");
+    const px = (ev.clientX - r.left) * k, py = (ev.clientY - r.top) * k;
+    if (ev.button || S.mats.join() !== "water,lead,water" || !(dot || (px >= X0 && px <= X1 && py >= Y1 && py <= Y0))) return;
     ev.preventDefault();
     svg.setPointerCapture(ev.pointerId);  // on the graph itself, which stays
-    benDragged = dragging = true;
-    const { X0, X1, Y0, Y1, ax, tmax } = BEN, r = svg.getBoundingClientRect(), k = 420 / r.width;
-    const dx = +ev.target.getAttribute("cx") - ev.clientX * k, dy = +ev.target.getAttribute("cy") - ev.clientY * k;
-    const mm = (v, top) => Math.round(Math.min(Math.max(v, 0), top) * 10) / 10;
+    dragging = true;
+    if (!benBefore || ev.timeStamp - benBefore.t > 600) benBefore = { t: ev.timeStamp, d: [...S.d] };
+    // the point itself is held where it was taken, elsewhere it comes to the pointer
+    const dx = (dot ? +ev.target.getAttribute("cx") : px) - ev.clientX * k, dy = (dot ? +ev.target.getAttribute("cy") : py) - ev.clientY * k;
+    const step = (v, top, n) => Math.round(Math.min(Math.max(v, 0), top) * n) / n;  // n steps per cm
+    // near a line the point goes onto it: the nearest point of the line, lead thickness to 0.001 cm
+    const line = inOrder(S.Es).filter(E => E in BENEFIT.t).flatMap(E => { const f = benCurve(E); return Array.from({ length: 20 * ax + 1 }, (_, i) => [i / 20, Math.round(f(i / 20) * 1000) / 1000]); }).filter(p => p[1] > 0);
+    const near = (a, t) => {
+      let best = null, d = 6;
+      for (const p of line) { const q = Math.hypot((p[0] - a) / ax * (X1 - X0), (p[1] - t) / tmax * (Y0 - Y1)); if (q < d) { d = q; best = p; } }
+      return best;
+    };
     const move = e => {
-      const a = mm((e.clientX * k + dx - X0) / (X1 - X0) * ax, ax), t = mm((Y0 - e.clientY * k - dy) / (Y0 - Y1) * tmax, tmax);
+      const a0 = (e.clientX * k + dx - X0) / (X1 - X0) * ax, t0 = (Y0 - e.clientY * k - dy) / (Y0 - Y1) * tmax;
+      const [a, t] = near(a0, t0) ?? [step(a0, ax, 20), step(t0, tmax, 100)];
       if (a === S.d[0] && t === S.d[1]) return;
       S.d[0] = a; S.d[1] = t;
       LMAX = Math.max(total(), 0.1);  // the bars keep showing the whole set-up
@@ -740,9 +828,13 @@ for (const id of ["bengraph", "benbig"]) {
     };
     svg.addEventListener("pointermove", move);
     svg.addEventListener("pointerup", end); svg.addEventListener("pointercancel", end);
+    if (!dot) move(ev);
   });
 }
-$("bengraph").addEventListener("click", () => { if (benDragged) return; $("benview").showModal(); benefitGraph(); });
+$("bengraph").addEventListener("dblclick", () => {
+  if (benBefore) { S.d = benBefore.d; LMAX = Math.max(total(), 0.1); draw(); }
+  $("benview").showModal(); benefitGraph();
+});
 $("bensvg").addEventListener("click", () => benSave(new Blob([benFile()], { type: "image/svg+xml" }), "lead-benefit.svg"));
 $("benpng").addEventListener("click", () => {
   const img = new Image();
@@ -754,31 +846,29 @@ $("benpng").addEventListener("click", () => {
   img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(benFile());
 });
 $("benview").querySelector(".close").addEventListener("click", () => $("benview").close());
-$("benview").addEventListener("click", e => { if (e.target === $("benview")) $("benview").close(); });
 $("benlink").addEventListener("click", e => { e.preventDefault(); $("benpop").showModal(); });
 $("benpop").querySelector(".close").addEventListener("click", () => $("benpop").close());
-$("benpop").addEventListener("click", e => { if (e.target === $("benpop")) $("benpop").close(); });
 $("srclink").addEventListener("click", e => { e.preventDefault(); $("srcpop").showModal(); });
 $("srcpop").querySelector(".close").addEventListener("click", () => $("srcpop").close());
-$("srcpop").addEventListener("click", e => { if (e.target === $("srcpop")) $("srcpop").close(); });
 
 $("physlink").addEventListener("click", e => { e.preventDefault(); greyParts(); $("physics").showModal(); });
 $("physclose").addEventListener("click", () => $("physics").close());
-$("physics").addEventListener("click", e => { if (e.target === $("physics")) $("physics").close(); });
-// parts of the integral and the switch that makes them active; several: any of them
-const PARTS = { rho: "primary scatter secondary", vol: "electrons", e: "primary scatter secondary", phip: "primary", phis: "scatter", phie: "secondary", mu: "primary scatter secondary", spec: "electrons", eps: "electrons" };
+// parts of the integral and the switches that make them active (any of them); on(): switches, the head ones only with a spectrum
+const on = id => $(id).checked && !$(id).disabled;
+const PARTS = { rho: "primary head contam scatter secondary", vol: "electrons", e: "primary head scatter secondary", phip: "primary", phih: "head", phis: "scatter", phie: "secondary", mu: "primary head scatter secondary", spec: "electrons", eps: "electrons", cont: "contam" };
 function greyParts() {
-  for (const [t, sw] of Object.entries(PARTS)) {
-    const on = sw.split(" ").some(x => $(x).checked);
-    document.querySelectorAll(`#physics .full .t-${t}, #physics li[data-t="${t}"]`).forEach(el => el.classList.toggle("off", !on));
-  }
-  // the version with only the active parts: one prepared per set of switches
-  const key = ["electrons", "primary", "scatter", "secondary"].filter(sw => $(sw).checked).join(" ");
-  document.querySelectorAll("#physics .active").forEach(el => (el.hidden = el.dataset.on !== key));
+  for (const [t, sw] of Object.entries(PARTS)) document.querySelectorAll(`#physics .full .t-${t}`).forEach(el => el.classList.toggle("off", !sw.split(" ").some(on)));
+  // the version with only the active parts, with and without electron transport: inactive terms and their plus signs are hidden
+  const terms = ["phip", "phih", "phis", "phie"].filter(t => PARTS[t].split(" ").some(on)), c = on("contam");
+  document.querySelectorAll("#physics .active").forEach(el => {
+    el.hidden = el.dataset.on !== (!terms.length && !c ? "none" : !terms.length ? "contam" : on("electrons") ? "electrons" : "kerma");
+    for (const t of ["phip", "phih", "phis", "phie"]) { el.querySelectorAll(`.t-${t}`).forEach(q => (q.style.display = terms.includes(t) ? "" : "none")); el.querySelectorAll(`.plus-${t}`).forEach(q => (q.style.display = terms.includes(t) && terms[0] !== t ? "" : "none")); }
+    el.querySelectorAll(".t-cont, .plus-cont").forEach(q => (q.style.display = c ? "" : "none"));
+  });
 }
-// hovering a part of the integral lights up its explanation, and the other way round
-const light = (t, on) => document.querySelectorAll(`#physics .t-${t}, #physics li[data-t="${t}"]`).forEach(el => el.classList.toggle("lit", on));
-// hovered / reading: the element (list item or section) and its formula part
+// every part of the integral has one section: hovering one lights up the other, a click on the part leads to its section
+const light = (t, on) => document.querySelectorAll(`#physics .t-${t}, #physics .sec[data-t="${t}"]`).forEach(el => el.classList.toggle("lit", on));
+// hovered / reading: the formula part or section
 let hovered = null, reading = null;
 const relight = () => {
   document.querySelectorAll("#physics .lit").forEach(el => el.classList.remove("lit"));
@@ -791,12 +881,16 @@ document.querySelectorAll("#physics .t, #physics [data-t]").forEach(el => {
   el.addEventListener("mouseenter", () => { hovered = el; relight(); });
   el.addEventListener("mouseleave", () => { hovered = null; relight(); });
 });
-// "view more": the fuller explanation of a section
+document.querySelectorAll("#physics .t").forEach(el => el.addEventListener("click", () => {
+  const d = $("physics"), sec = d.querySelector(`.sec[data-t="${[...el.classList].find(c => c.startsWith("t-")).slice(2)}"]`);
+  d.scrollTo({ top: d.scrollTop + sec.getBoundingClientRect().top - d.querySelector(".full").getBoundingClientRect().height - d.getBoundingClientRect().top - 8, behavior: "smooth" });
+}));
+// "details": the fuller explanation of a section
 document.querySelectorAll("#physics p.vm a").forEach(a => a.addEventListener("click", e => {
   e.preventDefault();
   const m = a.parentElement.nextElementSibling;
   m.hidden = !m.hidden;
-  a.textContent = m.hidden ? tr("view more", "mehr") : tr("view less", "weniger");
+  a.textContent = m.hidden ? tr("details", "Details") : tr("hide details", "Details ausblenden");
 }));
 // in-depth sections: a phrase in the text and its part of the formula light up together
 for (const sec of document.querySelectorAll("#physics .sec")) {
@@ -813,11 +907,20 @@ $("physics").addEventListener("scroll", () => {
   const mid = (pin + d.getBoundingClientRect().bottom) / 2;
   reading = null;
   if (d.scrollTop > 0)
-    for (const li of d.querySelectorAll("li[data-t], .sec[data-t]")) {
+    for (const li of d.querySelectorAll(".sec[data-t]")) {
       const r = li.getBoundingClientRect();
       if (r.top <= mid && r.bottom >= mid) { reading = li; break; }
     }
   relight();
 });
+// a pop-up closes with its x or by a click outside of it (pressed and released outside: not after selecting text)
+for (const d of document.querySelectorAll("dialog")) {
+  const outside = e => { const r = d.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
+  let down = false;
+  d.addEventListener("pointerdown", e => (down = e.target === d && outside(e)));
+  d.addEventListener("click", e => { if (down && e.target === d && outside(e)) d.close(); down = false; });
+}
+$("aboutlink").addEventListener("click", e => { e.preventDefault(); $("aboutpop").showModal(); });
+$("aboutpop").querySelector(".close").addEventListener("click", () => $("aboutpop").close());
 addEventListener("resize", draw);
 build();

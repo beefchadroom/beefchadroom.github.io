@@ -39,7 +39,7 @@ input[type=text], .name select, .specs select { appearance: none; -webkit-appear
 .panel fieldset { border: 0; padding: 0; margin: 0; }
 .panel .ben { margin-left: auto; }
 .panel .ben svg { display: block; width: 360px; height: auto; cursor: zoom-in; }
-.bendot { cursor: move; touch-action: none; }
+.bendot, .grab { cursor: move; touch-action: none; }
 .btn { font: inherit; background: #fff; border: 1px solid #9a9a9a; border-radius: 0; cursor: pointer; }
 .panel legend { font-weight: bold; padding: 0; }
 .panel label { display: block; }
@@ -51,21 +51,33 @@ input[type=text], .name select, .specs select { appearance: none; -webkit-appear
 dialog.pop { width: min(60rem, 92vw); max-height: 88vh; overflow: auto; border: 1px solid #000; border-radius: 0; padding: 1.5rem 2rem; font-size: 16px; line-height: 1.5; user-select: text; -webkit-user-select: text; }
 dialog.pop::backdrop { background: rgba(0, 0, 0, 0.35); }
 dialog.pop h2 { margin-top: 0; }
-dialog.pop .close { float: right; font: inherit; background: #fff; border: 1px solid #9a9a9a; border-radius: 0; cursor: pointer; }
+dialog.pop .close { position: sticky; top: -.9rem; float: right; margin: -.9rem -1.5rem 0 0; z-index: 2; width: 26px; height: 26px; padding: 0; font: 20px/1 sans-serif; background: #fff; border: 1px solid #9a9a9a; border-radius: 0; cursor: pointer; }
 dialog.pop .katex-display { overflow-x: auto; overflow-y: hidden; }
-#physics .t { cursor: help; display: inline-block; transition: background .15s, box-shadow .15s; }
+#physics .t { cursor: pointer; display: inline-block; transition: background .15s, box-shadow .15s; }
 #physics .lit { background: rgba(255, 210, 60, 0.35); box-shadow: 0 0 0 4px rgba(255, 210, 60, 0.35); }
-#physics ul.terms li { transition: background .15s; }
 #physics ul.terms { padding-left: 1.2rem; }
-#physics ul.terms li { margin: 2px 0; padding: 1px 4px; }
+#physics ul.terms li { margin: 6px 0; }
 #physics .off, #physics .off .katex { color: #b5b5b5; }
-#physics .full { position: sticky; top: -1.5rem; background: #fff; z-index: 1; padding: .3rem 0; border-bottom: 1px solid #ddd; }
+#physics .full { position: sticky; top: -1.5rem; background: #fff; z-index: 1; margin: 0 -6px; padding: .3rem 6px; border-bottom: 1px solid #ddd; }
 #physics .sy { cursor: help; transition: background .15s, box-shadow .15s; }
 #physics .katex .sy { display: inline-block; }
 #physics .symlit { background: #cfe6f7; box-shadow: 0 0 0 2px #cfe6f7; }
-#physics .sec { padding: 0 6px; margin: 0 -6px; transition: background .15s; }
-#physics img { max-width: 100%; height: auto; display: block; margin: .5rem 0; }
-#physics h2 + .sec h3 { margin-top: .5rem; }
+#physics .sec { margin: 2.2rem 0; }
+#physics .sec.lit { background: none; box-shadow: none; }
+#physics .sec h3 { display: table; margin: 0 0 .5rem; transition: background .15s, box-shadow .15s; }
+#physics .sec.lit h3 { background: rgba(255, 210, 60, 0.35); box-shadow: 0 0 0 4px rgba(255, 210, 60, 0.35); }
+#physics .sec h4 { margin: 1.2rem 0 .3rem; }
+#physics .fig { margin: 1rem 0 .3rem; }
+#physics .fig svg { display: block; width: 100%; height: auto; }
+.figctl { display: flex; align-items: center; gap: 16px; margin: 4px 0; font-size: 14px; }
+.figctl button { min-width: 4.5em; }
+.figctl input[type=range] { appearance: none; -webkit-appearance: none; flex: 1; max-width: 24rem; height: 16px; margin: 0; background: linear-gradient(#000, #000) center / 100% 1px no-repeat; cursor: pointer; }
+.figctl input[type=range]::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: #000; border: none; }
+.figctl input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: #000; border: none; }
+.clouds { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 8px; }
+.clouds > div { position: relative; }
+.clouds canvas { position: absolute; }
+.clouds svg { position: relative; }
 .vresize { position: absolute; left: 0; right: 0; bottom: -4px; height: 8px; cursor: ns-resize; touch-action: none; }
 .specs label { display: block; margin: 4px 0; }
 .specs input[type=text] { width: 4em; }
@@ -89,7 +101,23 @@ dialog.pop button.bin:hover { color: #000; }
 #physics p.vm a { color: #555; }
 #physics .more { border-left: 2px solid #ddd; padding-left: 10px; margin-bottom: 1rem; }
 
-table.small { border-collapse: collapse; }
+table.small { border-collapse: collapse; white-space: nowrap; }
 table.small th, table.small td { padding: 2px 12px 2px 0; text-align: center; font-weight: normal; }
 table.small th { border-bottom: 1px solid #000; }
 table.small th:first-child, table.small td:first-child { text-align: left; }
+
+.panel .grp { margin-top: .35rem; }
+.panel .grp + label, .panel .grp ~ label.sub { margin-left: 1rem; }
+.panel label:has(input:disabled) { color: #999; }
+.setup { display: flex; gap: 1rem 2rem; align-items: flex-start; }
+.setup > div:first-child { flex: 0 1 auto; }
+.setup .specs { flex: 1 0 14rem; }
+@media (max-width: 50rem) { .setup { flex-wrap: wrap; } }
+.setup svg { display: block; max-width: 100%; height: auto; }
+.setup .choice label { display: block; cursor: pointer; }
+.setup .choice { margin-bottom: 1rem; }
+.setup .listed { display: none; }
+.key { border-collapse: collapse; margin: 1rem 0; }
+.key td { padding: 4px 12px 4px 0; vertical-align: top; }
+.key svg { display: block; margin-top: 4px; }
+#benbig { display: block; max-width: 44rem; margin: 0 auto; }

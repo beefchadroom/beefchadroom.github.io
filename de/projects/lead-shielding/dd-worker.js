@@ -3,7 +3,7 @@
 // running and starts the new one, { share } sets the share (1: no rests).
 importScripts("materials.js");
 var MAT = MATERIALS;
-importScripts("electrons.js", "photons.js");
+importScripts("beams.js", "electrons.js", "photons.js", "unpack.js", "tables.js");
 let it = null, id = 0, share = 1, timer = null;
 const PIECE = 30;  // ms
 function run() {

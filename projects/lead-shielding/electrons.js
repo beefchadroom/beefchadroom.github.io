@@ -24,13 +24,27 @@ function nuclear(m, E) {
   return NA / g.A * s0 / (1 + ((E * E - g.E * g.E) / (E * g.G)) ** 2);
 }
 const muTot = (m, E) => MAT[m].mu[E] + nuclear(m, E);  // all photon interactions of the primary energies, cm2/g
+// a beam: a photon energy (MeV) or a spectrum of beams.js; as [energy, photons], relative to all photons of the 10 x 10 cm2 field.
+// "15X": 10 x 10 cm2; "15X@w": square field of width w (cm at 100 cm), direct and head-scattered photons; "15X@0": direct photons
+// only; "15X@w-": head-scattered photons only
+const BEAMW = {};
+function photonsOf(E) {
+  if (typeof E === "number") return [[E, 1]];
+  const [k, f] = E.split("@"), B = BEAMS[k];
+  if (f === undefined) return B.w;
+  return (BEAMW[E] ??= (() => {
+    const at = w => { const a = B.head.at; let i = 0; while (i < a.length - 2 && w > a[i + 1]) i++; const t = Math.min((w - a[i]) / (a[i + 1] - a[i]), 1); return B.head.s[i].map((v, q) => v + t * (B.head.s[i + 1][q] - v)); };
+    const h = at(parseFloat(f)), h0 = at(10), only = f.endsWith("-");
+    return B.head.E.map((e, q) => [e, h[q] + (only ? 0 : (B.w.find(p => p[0] === e)?.[1] ?? 0) - h0[q])]).filter(p => p[1] > 1e-5);
+  })());
+}
 const sTot = (m, T) => sCol(m, T) + sRad(m, T);
 
 // multiple scattering: angular moments of the elastic cross section (screened Rutherford in Wentzel's form with
 // Moliere's screening parameter eta, Z(Z+1) for the atomic electrons, ratio of the exact Mott cross section to Rutherford):
 // G_l = n int (1 - P_l(cos theta)) dsigma/dOmega dOmega. After a path s the Legendre moments of the angular
 // distribution are <P_l> = exp(-G_l s) (Goudsmit-Saunderson); checked against single-collision paths (calc/).
-const ZOF = { H: 1, O: 8, Pb: 82 }, AOF = { H: 1.008, O: 15.999, Pb: 207.2 };
+const ZOF = { H: 1, C: 6, N: 7, O: 8, Al: 13, Ar: 18, Pb: 82 }, AOF = { H: 1.008, C: 12.011, N: 14.007, O: 15.999, Al: 26.982, Ar: 39.948, Pb: 207.2 };
 const T_MIN = 0.01, T_MAX = 20;
 const LT = 80, LSTEPT = Math.log(T_MAX / T_MIN) / LT;  // log grid in T for the G_l tables
 // Mott scattering on a point nucleus: ratio to Rutherford, from the partial wave series of the Dirac equation (Mott 1929;
@@ -525,6 +539,10 @@ function* depthSteps(E, st, ssd, parallel, fine = true, scat) {
   const key = JSON.stringify([E, st, ssd, parallel, fine, scat]);
   if (DD[key]) return DD[key];
   if (Object.keys(DD).length > 300) for (const k in DD) delete DD[k];
+  // scat.contam: electrons released in front of the phantom, in the IQM (plates 55.5 to 59 cm from the source) and in the air behind it;
+  // the field as projected onto the phantom surface, the photons taken as already attenuated by the IQM
+  const contam = !!scat?.contam, front = contam ? Math.max(ssd - 55.5, 3.6) : 0;
+  if (contam) { st = [["aluminium", 0.15], ["air", 1.6], ["aluminium", 0.15], ["air", 1.45], ["aluminium", 0.15], ["air", front - 3.5], ...st]; scat = undefined; }
   const g = fine === "ultra" ? GRID.ultra : fine === true ? GRID.fine : GRID.coarse, edges = slabs(st, g), N = edges.length - 1;
   const mat = [], zc = [], dzA = [];
   let top = 0, k = 0;
@@ -534,13 +552,16 @@ function* depthSteps(E, st, ssd, parallel, fine = true, scat) {
     mat.push(st[k][0]); zc.push(c); dzA.push(edges[i + 1] - edges[i]);
   }
   // primary fluence at slab centres (inverse square normalised at 100 cm)
-  const phi = [];
-  let path = 0;
-  for (let i = 0; i < N; i++) {
-    const mu = mat[i] ? MAT[mat[i]].rho * muTot(mat[i], E) : 0;
-    phi.push(Math.exp(-(path + mu * dzA[i] / 2)) * (parallel ? 1 : (100 / (ssd + zc[i])) ** 2));
-    path += mu * dzA[i];
-  }
+  const fluence = (E, share) => {
+    if (contam) return zc.map(z => (z < front ? share * (parallel ? 1 : (100 / ssd) ** 2) : 0));
+    const phi = []; let path = 0;
+    for (let i = 0; i < N; i++) {
+      const mu = mat[i] ? MAT[mat[i]].rho * muTot(mat[i], E) : 0;
+      phi.push(share * Math.exp(-(path + mu * dzA[i] / 2)) * (parallel ? 1 : (100 / (ssd + zc[i])) ** 2));
+      path += mu * dzA[i];
+    }
+    return phi;
+  };
   const Q = g.dirs, { x: MU } = gaussLegendre(Q), UU = Array.from(MU, u => (1 - u * u) / 2);
   const mats = [...new Set(mat.filter(Boolean))], two = true;  // electrons and positrons each with their own transport
   let ST = Object.fromEntries(mats.map(m => [m, steps(m, g)]));
@@ -597,25 +618,32 @@ function* depthSteps(E, st, ssd, parallel, fine = true, scat) {
   const level = t => { let lo = 0, hi = NK - 1; while (hi - lo > 1) { const md = (lo + hi) >> 1; if (T[md] >= t) lo = md; else hi = md; } return lo; };
   const field = scat && (yield* scatterSteps(E, st, ssd, parallel, scat, !!fine));
   const inj = scat && scatterElectrons(field, zc, dzA, mat, T, Q, put, two);
-  for (let i = 0; i < N && !scat; i++) {
+  // a spectrum: electrons of the same slab, direction and level are put together (number, fraction of the step, energy)
+  const mono = typeof E === "number", sum = mono ? null : [-1, 1].map(() => Array.from({ length: NK }, () => null));
+  const add = (sp, k, i, j, nn, f0, eT) => {
+    if (mono) { src[sp][k].push(i, j, nn, f0, eT); return; }
+    const a = (sum[sp][k] ??= new Float64Array(3 * N * Q)), o = 3 * (i * Q + j); a[o] += nn; a[o + 1] += nn * f0; a[o + 2] += nn * f0 * eT;
+  };
+  for (const [E1, share] of scat ? [] : photonsOf(E)) { const E = E1, phi = fluence(E, share); if (!mono) yield; for (let i = 0; i < N; i++) {
     const m = mat[i];
-    if (!m) continue;
+    if (!m || (contam && zc[i] > front)) continue;
     const M = MAT[m], base = phi[i] * M.rho * dzA[i];
     for (const [kind, mult, sp] of two ? [["compton", 1, 0], ["pair", 1, 0], ["pair", 1, 1], ["photo", 1, 0]] : [["compton", 1, 0], ["pair", 2, 0], ["photo", 1, 0]]) {
       const tr = tablesRes(m, sp ? 1 : -1), path = steps(m, g, sp ? 1 : -1).s;
       const muK = M[kind][E];
       if (!muK || (kind === "pair" && E <= 2 * ME)) continue;
-      for (const [T0, w, c] of spectrum(m, E, kind, 48)) {
+      for (const [T0, w, c] of spectrum(m, E, kind, mono ? 48 : 24)) {
         const nn = base * muK * w * mult, k = Math.min(level(T0), NK - 2), T1 = T[k + 1];
         if (T0 <= T1) { put(i, nn * T0 * collisionFraction(m, T0), 0); if (sec && sp) sec.rest[i] += nn; continue; }
         const f0 = (onGrid(tr.R, T0) - onGrid(tr.R, T1)) / MAT[m].rho / path[k], eT = (T0 - T1) / f0;
         let j = 0; while (j < Q - 1 && MU[j + 1] <= c) j++;
         const f = j < Q - 1 ? Math.min(Math.max((c - MU[j]) / (MU[j + 1] - MU[j]), 0), 1) : 0;
-        src[sp][k].push(i, j, nn * (1 - f), f0, eT);
-        if (f > 0) src[sp][k].push(i, j + 1, nn * f, f0, eT);
+        add(sp, k, i, j, nn * (1 - f), f0, eT);
+        if (f > 0) add(sp, k, i, j + 1, nn * f, f0, eT);
       }
     }
-  }
+  } }
+  if (!mono) sum.forEach((s, sp) => s.forEach((a, k) => { if (a) for (let o = 0; o < N * Q; o++) if (a[3 * o]) src[sp][k].push((o / Q) | 0, o % Q, a[3 * o], a[3 * o + 1] / a[3 * o], a[3 * o + 2] / a[3 * o + 1]); }));
   // the electrons that positrons knock out, by level: number, times depth, times x^2
   const NQ = N * Q, kn = two ? [0, 1, 2].map(() => new Float32Array(NK * NQ)) : null;
   // positrons first (they knock out electrons, not the other way round), then electrons
@@ -760,6 +788,10 @@ function* depthSteps(E, st, ssd, parallel, fine = true, scat) {
     if (val > 0) { share[j * NS + b] = val / dep[j]; wide[j] = SIG[b]; }
   }
   if (sec) return { edges, D, N, sec };
+  if (contam) {  // depths from the phantom surface
+    const a = edges.findIndex(e => e > front - 1e-6), n = N - a;
+    return (DD[key] = { edges: edges.slice(a).map((e, i) => (i ? e - front : 0)), D: D.slice(a), N: n, share: share.slice(a * NS), wide: wide.slice(a), mat: mat.slice(a) });
+  }
   return (DD[key] = { edges, D, N, share, wide, mat, ...(scat && { field: { edges: field.edges, zc: field.zc, N: field.N, mat: field.mat, prof: field.prof, kerma: field.kerma } }) });
 }
 

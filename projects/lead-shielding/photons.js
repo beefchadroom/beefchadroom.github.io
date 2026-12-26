@@ -254,16 +254,19 @@ function* scatterSteps(E0, st, ssd, parallel, { w, sad, H, c: withC = true, s: w
   if (SF[key]) return SF[key];
   if (Object.keys(SF).length > 60) for (const k in SF) delete SF[k];
   const edges = slabs(st, fine ? PG.fine : PG.coarse), N = edges.length - 1, Q = PQ, X16 = gaussLegendre(Q).x;
-  const mat = [], zc = [], d = [], h = [], phi0 = [];
-  let top = 0, k = 0, path = 0;
+  const mat = [], zc = [], d = [], h = [], beam = photonsOf(E0);
+  let top = 0, k = 0;
   for (let i = 0; i < N; i++) {
     const c = (edges[i] + edges[i + 1]) / 2; zc.push(c); d.push(edges[i + 1] - edges[i]);
     while (k < st.length - 1 && c > top + st[k][1]) top += st[k++][1];
     mat.push(st[k][0]);
     h.push(Math.max(Math.min(parallel ? w / 2 : w / 2 * (ssd + c) / sad, H), 1e-6));
-    const mu = mat[i] ? MAT[mat[i]].rho * muTot(mat[i], E0) : 0, t = mu * d[i];
-    phi0.push(Math.exp(-path) * (t > 1e-9 ? (1 - Math.exp(-t)) / t : 1) * (parallel ? 1 : (100 / (ssd + c)) ** 2)); path += t;
   }
+  const fluence = beam.map(([E, share]) => {  // primary, averaged over each slab
+    let path = 0;
+    return zc.map((c, i) => { const t = mat[i] ? MAT[mat[i]].rho * muTot(mat[i], E) * d[i] : 0, v = share * Math.exp(-path) * (t > 1e-9 ? (1 - Math.exp(-t)) / t : 1) * (parallel ? 1 : (100 / (ssd + c)) ** 2); path += t; return v; });
+  });
+  const primarySum = (i, f) => beam.reduce((s, [E], b) => s + fluence[b][i] * f(E), 0);  // fluence times a coefficient, over the spectrum
   const mats = [...new Set(mat.filter(Boolean))], L = Object.fromEntries(mats.map(m => [m, levelXS(m)])), Y = Object.fromEntries(mats.map(m => [m, localBrem(m)])), X2 = Object.fromEntries(mats.map(m => [m, nextTable(m)]));
   const phi = new Float64Array(N * NP * Q), kf = new Float64Array(N * NF), bins = MIX.map(() => new Float64Array(N * NS)), low = new Float64Array(N), lowX = new Float64Array(N);
   // emission per slab, level and direction: number, times x^2, times x u_x
@@ -307,9 +310,12 @@ function* scatterSteps(E0, st, ssd, parallel, { w, sad, H, c: withC = true, s: w
   };
   // emission of the first flight (photons made by electrons) and of the second (scatter of Phi_1)
   // ---- first scatter ----
+  const NA2 = fine === true ? NA1 : NA1 / 2;
+  for (let b = 0; b < beam.length; b++) {
+  const E0 = beam[b][0], phi0 = fluence[b];
   const knScale = Object.fromEntries(mats.map(m => [m, MAT[m].compton[E0] / (NA * MAT[m].ZA * sigC(E0))]));  // table / Klein-Nishina
   const xi = new Float64Array(N), tp = new Float64Array(N + 1);
-  for (const [E1, mu, ds] of withC ? comptonAngles(E0, fine === true ? NA1 : NA1 / 2) : []) {
+  for (const [E1, mu, ds] of withC ? comptonAngles(E0, beam.length > 1 ? NA2 / 2 : NA2) : []) {
     yield;
     const sg = {}, sc = {}, me = {};
     if (E1 <= PE[NP - 1]) continue;
@@ -349,6 +355,7 @@ function* scatterSteps(E0, st, ssd, parallel, { w, sad, H, c: withC = true, s: w
       for (const l in rowW) { const W = rowW[l], C = rowC[l], o = at(i, +l, 0); for (let b = 0; b < Q; b++) { en[o + b] += cn[i] * W[b]; ex[o + b] += cx[i] * W[b]; ec[o + b] += cc[i] * C[b]; } }
     }
   }
+  }
   // ---- photons made by the electrons of the primary photons: their first flight ----
   let e1 = null, x1 = null;
   if (withS) {
@@ -357,7 +364,7 @@ function* scatterSteps(E0, st, ssd, parallel, { w, sad, H, c: withC = true, s: w
     for (let r = 0, i = 0; r < R.mat.length; r++) {
       const m = R.mat[r]; if (!m) continue;
       const z = (R.edges[r] + R.edges[r + 1]) / 2; while (i < N - 1 && edges[i + 1] <= z) i++;
-      iso(i, 2 * R.rest[r], MAT[m].fluo ? phi0[i] * MAT[m].photo[E0] * MAT[m].rho * (R.edges[r + 1] - R.edges[r]) * MAT[m].fluo.p : 0, 0, e1, x1);
+      iso(i, 2 * R.rest[r], MAT[m].fluo ? primarySum(i, E => (E > MAT[m].B ? MAT[m].photo[E] : 0)) * MAT[m].rho * (R.edges[r + 1] - R.edges[r]) * MAT[m].fluo.p : 0, 0, e1, x1);
     }
     // radiated energy and flight annihilation: summed over the electron slabs of each photon slab first
     const rad = new Float64Array(N * NK * Q), fly = new Float64Array(N * NK * Q);
@@ -429,7 +436,7 @@ function* scatterSteps(E0, st, ssd, parallel, { w, sad, H, c: withC = true, s: w
     kerma[i] = prof[i * NF];
     for (let n = 0; n < NF; n++) prof[i * NF + n] /= kerma[i] || 1;
   }
-  const F = { edges, zc, N, mat, phi, kerma, prof, rest, first, orderK, h, nuc: withS ? mat.map((m, i) => (m ? phi0[i] * MAT[m].rho * nuclear(m, E0) * d[i] : 0)) : [] };
+  const F = { edges, zc, N, mat, phi, kerma, prof, rest, first, orderK, h, nuc: withS ? mat.map((m, i) => (m ? primarySum(i, E => nuclear(m, E)) * MAT[m].rho * d[i] : 0)) : [] };
   if (F.nuc.some(v => v > 0)) for (let i = 0; i < N; i++) if (mat[i] === "water") { const n = neutronDose(F, zc[i]); rest[i] += n; for (let q = 0; q < NF; q++) prof[i * NF + q] = (prof[i * NF + q] * kerma[i] + n * smear(1, 4, h[i], PF[q] * h[i])) / (kerma[i] + n); kerma[i] += n; }
   return (SF[key] = F);
 }
@@ -508,3 +515,9 @@ const kermaAt = (F, z) => {
   const q = z > F.zc[k] ? k + 1 : k - 1;
   return q < 0 || q >= F.N || F.mat[q] !== F.mat[k] ? F.kerma[k] : F.kerma[k] + (F.kerma[q] - F.kerma[k]) * (z - F.zc[k]) / (F.zc[q] - F.zc[k]);
 };
+// coefficients at the photon energies of the spectra, where the material has none of its own
+if (typeof BEAMS === "object") for (const m in MAT) for (const b of Object.values(BEAMS)) for (const E of b.head?.E ?? b.w.map(p => p[0])) {
+  const M = MAT[m];
+  M.compton[E] ??= NA * M.ZA * sigC(E) * xsAt(m, "bound", E); M.pair[E] ??= E > 2 * ME ? xsAt(m, "pair", E) : 0; M.photo[E] ??= xsAt(m, "photo", E);
+  M.mu[E] ??= M.compton[E] + M.pair[E] + M.photo[E]; M.men[E] ??= xsAt(m, "men", E);
+}
