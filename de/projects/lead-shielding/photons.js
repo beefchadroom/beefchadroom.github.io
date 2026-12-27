@@ -254,17 +254,19 @@ function* scatterSteps(E0, st, ssd, parallel, { w, sad, H, c: withC = true, s: w
   if (SF[key]) return SF[key];
   if (Object.keys(SF).length > 60) for (const k in SF) delete SF[k];
   const edges = slabs(st, fine ? PG.fine : PG.coarse), N = edges.length - 1, Q = PQ, X16 = gaussLegendre(Q).x;
-  const mat = [], zc = [], d = [], h = [], beam = photonsOf(E0);
+  const mat = [], zc = [], d = [], h = [], inv = [], beam = photonsOf(E0);
   let top = 0, k = 0;
   for (let i = 0; i < N; i++) {
     const c = (edges[i] + edges[i + 1]) / 2; zc.push(c); d.push(edges[i + 1] - edges[i]);
     while (k < st.length - 1 && c > top + st[k][1]) top += st[k++][1];
     mat.push(st[k][0]);
+    inv.push(parallel ? 1 : (100 / (ssd + c)) ** 2);
     h.push(Math.max(Math.min(parallel ? w / 2 : w / 2 * (ssd + c) / sad, H), 1e-6));
   }
+  // like the electrons, everything is transported per solid angle; the inverse square factor inv comes at the end
   const fluence = beam.map(([E, share]) => {  // primary, averaged over each slab
     let path = 0;
-    return zc.map((c, i) => { const t = mat[i] ? MAT[mat[i]].rho * muTot(mat[i], E) * d[i] : 0, v = share * Math.exp(-path) * (t > 1e-9 ? (1 - Math.exp(-t)) / t : 1) * (parallel ? 1 : (100 / (ssd + c)) ** 2); path += t; return v; });
+    return zc.map((c, i) => { const t = mat[i] ? MAT[mat[i]].rho * muTot(mat[i], E) * d[i] : 0, v = share * Math.exp(-path) * (t > 1e-9 ? (1 - Math.exp(-t)) / t : 1); path += t; return v; });
   });
   const primarySum = (i, f) => beam.reduce((s, [E], b) => s + fluence[b][i] * f(E), 0);  // fluence times a coefficient, over the spectrum
   const mats = [...new Set(mat.filter(Boolean))], L = Object.fromEntries(mats.map(m => [m, levelXS(m)])), Y = Object.fromEntries(mats.map(m => [m, localBrem(m)])), X2 = Object.fromEntries(mats.map(m => [m, nextTable(m)]));
@@ -302,6 +304,19 @@ function* scatterSteps(E0, st, ssd, parallel, { w, sad, H, c: withC = true, s: w
       n = m; nx = mx; nc = mc;
     }
   };
+  // Geometry of the first scatter on the axis: the primary photon is itself tilted by the divergence. Scattered at depth zs by the
+  // angle with the tangent T, the photon reaches the axis at depth zi under a smaller angle (scattered backwards: a larger one). Returns
+  // the cosine of that angle, 0 if no such path exists; slope: its tangent; ratio: change of the solid angle, per solid angle of the source
+  let slope, ratio, ct;
+  const seen = (zi, zs, T) => {
+    if (parallel) { slope = T; ratio = 1; return 1 / Math.sqrt(1 + T * T); }
+    const q = (zi - zs) / (ssd + zs), D = (1 + q) ** 2 + 4 * q * T * T;
+    if (D <= 0) return 0;
+    const t = slope = 2 * T / (1 + q + Math.sqrt(D)), c = 1 / Math.sqrt(1 + t * t);
+    ratio = (T > 1e-9 ? t * c * Math.sqrt(1 + T * T) / T : 1 / (1 + q)) / (1 + q * (1 + t * t) / (1 + (q * t) ** 2)) * (1 + q) ** 2;
+    return ratio > 0 ? c : 0;
+  };
+  const mean = (tau, c) => { const t = tau / c; return t > 1e-6 ? (1 - Math.exp(-t)) / t : 1; };  // over a slab
   const zero = new Float64Array(N), loss = [];
   const sideLoss = (i, X) => {  // table in ln X per slab
     if (!(X > 0.01)) return inside(X, h[i], H);
@@ -333,8 +348,9 @@ function* scatterSteps(E0, st, ssd, parallel, { w, sad, H, c: withC = true, s: w
       for (let s = up ? 0 : i; s <= (up ? i : N - 1); s++) {
         if (!xi[s]) continue;
         let v, r;
+        if (s !== i && !(ct = seen(zc[i], zc[s], tan))) continue;
         if (s === i) { const t = (tp[i + 1] - tp[i]) / am; v = xi[i] / am * (t > 1e-4 ? (1 - esc[i]) / t : 0.5); r = d[i] / 3 * tan; }
-        else { v = xi[s] / am * esc[s] * esc[i] * Math.exp(-(up ? tp[i] - tp[s + 1] : tp[s] - tp[i + 1]) / am); r = Math.abs(zc[i] - zc[s]) * tan; }
+        else { v = xi[s] / ct * ratio * mean(tp[s + 1] - tp[s], ct) * mean(tp[i + 1] - tp[i], ct) * Math.exp(-(up ? tp[i] - tp[s + 1] : tp[s] - tp[i + 1]) / ct); r = Math.abs(zc[i] - zc[s]) * slope; }
         r /= h[s];
         const c0 = circ(0, r); ax += v * c0; kf[i * NF] += v * c0 * kk;
         for (let n = 1; n < NF; n++) kf[i * NF + n] += v * circ(n, r) * kk;
@@ -436,13 +452,19 @@ function* scatterSteps(E0, st, ssd, parallel, { w, sad, H, c: withC = true, s: w
     kerma[i] = prof[i * NF];
     for (let n = 0; n < NF; n++) prof[i * NF + n] /= kerma[i] || 1;
   }
-  const F = { edges, zc, N, mat, phi, kerma, prof, rest, first, orderK, h, nuc: withS ? mat.map((m, i) => (m ? primarySum(i, E => nuclear(m, E)) * MAT[m].rho * d[i] : 0)) : [] };
+  for (let i = 0; i < N; i++) {
+    kerma[i] *= inv[i]; rest[i] *= inv[i]; first[i] *= inv[i];
+    for (let q = i * NP * Q; q < (i + 1) * NP * Q; q++) phi[q] *= inv[i];
+    for (let n = 0; n < NMAX; n++) orderK[n * N + i] *= inv[i];
+  }
+  const F = { edges, zc, N, mat, phi, kerma, prof, rest, first, orderK, h, inv, nuc: withS ? mat.map((m, i) => (m ? primarySum(i, E => nuclear(m, E)) * MAT[m].rho * d[i] * inv[i] : 0)) : [] };
   if (F.nuc.some(v => v > 0)) for (let i = 0; i < N; i++) if (mat[i] === "water") { const n = neutronDose(F, zc[i]); rest[i] += n; for (let q = 0; q < NF; q++) prof[i * NF + q] = (prof[i * NF + q] * kerma[i] + n * smear(1, 4, h[i], PF[q] * h[i])) / (kerma[i] + n); kerma[i] += n; }
   return (SF[key] = F);
 }
 
 // Electrons and positrons released by the scattered photons, per electron slab, energy level (T) and direction, for the
-// electron transport. Spectra and angles as for the primary photons, turned around the direction of each photon.
+// electron transport (per solid angle, so without the inverse square factor). Spectra and angles as for the primary photons, turned
+// around the direction of each photon.
 const SE = {};
 function releaseTable(T, Q) {  // per photon level: Compton electrons as shares per electron level, direction to direction
   const key = T.length + "|" + Q;
@@ -493,7 +515,7 @@ function scatterElectrons(F, zc, dz, mat, T, Q, put, two) {  // [electrons, posi
     while (k < F.N - 1 && F.edges[k + 1] <= zc[i]) k++;
     let q = zc[i] > F.zc[k] ? k + 1 : k - 1;
     if (q < 0 || q >= F.N || F.mat[q] !== F.mat[k]) q = k;
-    const f = q === k ? 0 : (zc[i] - F.zc[k]) / (F.zc[q] - F.zc[k]), w1 = MAT[mat[i]].rho * dz[i] * f, w0 = MAT[mat[i]].rho * dz[i] - w1, A = per[k], B = per[q];
+    const f = q === k ? 0 : (zc[i] - F.zc[k]) / (F.zc[q] - F.zc[k]), w1 = MAT[mat[i]].rho * dz[i] * f / F.inv[q], w0 = MAT[mat[i]].rho * dz[i] * (1 - f) / F.inv[k], A = per[k], B = per[q];
     put(i, loc[k] * w0 + loc[q] * w1, 0);
     for (const c of two ? [0, 1] : [0]) for (let l = 0; l < NK; l++) for (let j = 0; j < Q; j++) out[c][l * NQ + i * Q + j] = A[c][l * Q + j] * w0 + B[c][l * Q + j] * w1;
   }

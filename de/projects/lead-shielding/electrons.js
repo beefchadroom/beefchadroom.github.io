@@ -551,13 +551,17 @@ function* depthSteps(E, st, ssd, parallel, fine = true, scat) {
     while (k < st.length - 1 && c > top + st[k][1]) top += st[k++][1];
     mat.push(st[k][0]); zc.push(c); dzA.push(edges[i + 1] - edges[i]);
   }
-  // primary fluence at slab centres (inverse square normalised at 100 cm)
+  // Divergence: all particles, the electrons and scattered photons too, spread with the beam. Their number per solid angle seen from
+  // the source stays the same, so everything is transported per solid angle (as in a parallel beam); the inverse square factor,
+  // normalised at 100 cm, comes last, at the depth where the energy is absorbed.
+  const inv = zc.map(z => (parallel ? 1 : (100 / (ssd + Math.max(z - front, 0))) ** 2));
+  // primary fluence at slab centres, without the inverse square
   const fluence = (E, share) => {
-    if (contam) return zc.map(z => (z < front ? share * (parallel ? 1 : (100 / ssd) ** 2) : 0));
+    if (contam) return zc.map(z => (z < front ? share : 0));
     const phi = []; let path = 0;
     for (let i = 0; i < N; i++) {
       const mu = mat[i] ? MAT[mat[i]].rho * muTot(mat[i], E) : 0;
-      phi.push(share * Math.exp(-(path + mu * dzA[i] / 2)) * (parallel ? 1 : (100 / (ssd + zc[i])) ** 2));
+      phi.push(share * Math.exp(-(path + mu * dzA[i] / 2)));
       path += mu * dzA[i];
     }
     return phi;
@@ -780,7 +784,7 @@ function* depthSteps(E, st, ssd, parallel, fine = true, scat) {
   if (sec && sp > 0) for (let a = 0; a < N * Q; a++) sec.rest[(a / Q) | 0] += n[a];
   for (let a = 0; a < N * Q; a++) if (n[a] > 0 && mat[(a / Q) | 0]) put((a / Q) | 0, n[a] * T[NK - 1] * collisionFraction(mat[(a / Q) | 0], T_MIN), xs[a] / n[a]);
   }
-  const D = Array.from(dep, (e, i) => (mat[i] ? e / (MAT[mat[i]].rho * dzA[i]) : NaN));
+  const D = Array.from(dep, (e, i) => (mat[i] ? e * inv[i] / (MAT[mat[i]].rho * dzA[i]) : NaN));
   // per slab: share of the deposit in each lateral-width bin, and the widest bin used
   const share = new Float64Array(N * NS), wide = new Float64Array(N);
   for (let j = 0; j < N; j++) for (let b = 0; b < NS; b++) {

@@ -1,10 +1,10 @@
-body { margin: 1rem; font: 16px/1.4 sans-serif; color: #000; background: #fff; }
+body { margin: 0 1rem 1rem; font: 16px/1.4 sans-serif; color: #000; background: #fff; }
 a { color: #000; }
-header, footer { margin: 1rem 0; }
+footer { margin: 1rem 0; }
 footer { font-size: .85rem; }
 .muted { color: #555; }
 header span { margin-left: 1rem; }
-header { display: flex; justify-content: space-between; align-items: baseline; }
+header { display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 3; height: 2.4rem; margin: 0 0 .6rem; background: #fff; }
 header .lang { font-size: .9rem; }
 header .lang a { text-decoration: none; }
 ul.projects { padding-left: 1.2rem; }
