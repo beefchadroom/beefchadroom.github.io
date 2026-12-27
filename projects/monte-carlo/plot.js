@@ -40,7 +40,7 @@ function frame({ x0, y0, w, h, x, y, xlab, ylab, title, back = "" }) {  // back:
       if (ok) d += `${pen ? "L" : "M"}${px(a).toFixed(1)} ${py(b).toFixed(1)}`;
       pen = ok;
     }
-    return `<path d="${d}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round" ${extra}/>`;
+    return `<path d="${d}" fill="none" stroke="${col}" stroke-width="3.1" stroke-linejoin="round" ${extra}/>`;
   };
   return { s, x: px, y: py, line };
 }
@@ -54,7 +54,7 @@ function legend(x, y, items, width) {
       : kind === "dot" ? `<circle cx="${a + 13}" cy="${m}" r="3" fill="${col}"/>`
       : kind === "ring" ? `<circle cx="${a + 13}" cy="${m}" r="3.5" fill="#fff" stroke="${col}" stroke-width="1.5"/>`
       : kind === "wave" ? `<path d="M${a} ${m}q3.25 -8 6.5 0t6.5 0t6.5 0t6.5 0" fill="none" stroke="${col}" stroke-width="1.6"/>`
-      : `<path d="M${a} ${m}h26" stroke="${col}" stroke-width="2" ${kind === "dash" ? DASH : ""}/>`;
+      : `<path d="M${a} ${m}h26" stroke="${col}" stroke-width="3.1" ${kind === "dash" ? DASH : ""}/>`;
     s += `<text x="${a + 33}" y="${m + 4}">${name}</text>`;
   });
   return s;

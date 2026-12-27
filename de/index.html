@@ -9,13 +9,108 @@
 </head>
 <body>
 <header><a href="">onco-calc</a><span class="lang"><a href="/" hreflang="en">EN</a> | <b>DE</b></span></header>
-<main>
+<main class="home">
 <h1>Berechnungen</h1>
-<ul class="projects">
-<li><a href="projects/lead-shielding/">Bleiabschirmung im Photonenstrahl</a><br><span class="muted">Dosis von Photonenstrahlen mit 6, 10 und 15 MV in Wasser mit einer Bleischicht, einschließlich Elektronentransport und Streuung.</span></li>
-<li><a href="projects/monte-carlo/">Monte-Carlo-Simulation</a><br><span class="muted">Einführung mit einer laufenden Simulation eines Photonenstrahls: Zufallszahlen, Photonen- und Elektronentransport, Unsicherheit, Varianzreduktion, Codes und Alternativen.</span></li>
-</ul>
+<div class="tiles">
+<a class="tile" href="projects/lead-shielding/"><h2>Bleiabschirmung im Photonenstrahl</h2><img class="graph" src="previews/lead-graph.svg" alt=""><img class="strip" src="previews/lead-bar.png" alt=""></a>
+<a class="tile" href="projects/monte-carlo/"><h2>Monte-Carlo-Simulation</h2><img class="graph" src="previews/mc-graph.svg" alt=""><img class="strip" src="previews/mc-bar.svg" alt=""></a>
+</div>
 </main>
-<footer><a href="privacy.html">Datenschutz</a></footer>
+<footer class="right"><a href="#" data-pop="aboutpop">Über</a> · <a href="#" data-pop="srcpop">Quellen</a> · <a href="privacy.html">Datenschutz</a></footer>
+<dialog id="aboutpop" class="pop narrow">
+<button class="close" aria-label="schließen">×</button>
+<h2>Über diese Seite</h2>
+<p>Diese Seite ist von Beef. Mich interessieren Onkologie und Strahlentherapie aus physikalischer Sicht, und die Projekte hier folgen diesen Interessen.</p>
+<p>Ideen, Konzepte und Methoden sind von mir; der Code ist von Claude geschrieben.</p>
+<p>Fragen, Korrekturen und ähnliche Ideen sind willkommen: <a href="https://github.com/beefchadroom">github.com/beefchadroom</a></p>
+<div class="muted">
+<p><b>Kurzbefehle, Bleiabschirmung</b></p>
+<ul>
+<li>Doppelklick: Dosispunkt (zurück zum Maximum hinter dem Blei), Farbskala (Dosis-Farbtabelle), Diagramm von D<sub>max</sub> (großes Diagramm)</li>
+<li>Ziehen: Schichtgrenzen, Ränder von Feld und Phantom, Dosispunkt</li>
+<li>Klick in das Diagramm von D<sub>max</sub>: diesen Aufbau verwenden</li>
+</ul>
+</div>
+</dialog>
+<dialog id="srcpop" class="pop">
+<button class="close" aria-label="schließen">×</button>
+<h2>Quellen</h2>
+<h3>Bleiabschirmung im Photonenstrahl</h3>
+<h4>Daten</h4>
+<ul>
+<li>Photonen-Wirkungsquerschnitte (Compton, Paarbildung, Photoeffekt, gesamt): <a href="https://physics.nist.gov/PhysRefData/Xcom/html/xcom1.html">NIST XCOM</a>, M. J. Berger et al.</li>
+<li>Massenschwächungs- und Massen-Energieabsorptionskoeffizienten: <a href="https://physics.nist.gov/PhysRefData/XrayMassCoef/">NIST X-Ray Mass Attenuation Coefficients</a>, J. H. Hubbell, S. M. Seltzer.</li>
+<li>Bremsvermögen für Elektronen (Strahlungsanteil verwendet, Stoßanteil zur Kontrolle): <a href="https://physics.nist.gov/PhysRefData/Star/Text/ESTAR.html">NIST ESTAR</a>, M. J. Berger et al.</li>
+<li>Mittlere Anregungsenergien, Parameter des Dichteeffekts: ICRU Report 37, Stopping Powers for Electrons and Positrons (1984); R. M. Sternheimer, M. J. Berger, S. M. Seltzer, <a href="https://doi.org/10.1016/0092-640X(84)90002-0">Atomic Data and Nuclear Data Tables 30 (1984) 261</a>.</li>
+</ul>
+<h4>Physik</h4>
+<ul>
+<li><a href="https://doi.org/10.1002/9783527617135">F. H. Attix, Introduction to Radiological Physics and Radiation Dosimetry</a>, Wiley 1986 (Kerma, Sekundärelektronengleichgewicht, Verhältnis von Strahlungs- zu Stoßbremsvermögen).</li>
+<li>H. A. Bethe, W. Heitler, <a href="https://doi.org/10.1098/rspa.1934.0140">Proc. R. Soc. A 146 (1934) 83</a>; J. C. Butcher, H. Messel, <a href="https://doi.org/10.1016/0029-5582(60)90162-0">Nucl. Phys. 20 (1960) 15</a> (Paarspektrum mit Abschirmung).</li>
+<li>Clinical Dosimetry, ICRU Report 10d, <a href="https://nvlpubs.nist.gov/nistpubs/Legacy/hb/nbshandbook87.pdf">NBS Handbook 87</a> (1963), Tabelle VI.1 (Gewebe-Luft-Verhältnisse von Cobalt-60).</li>
+<li>O. Klein, Y. Nishina, <a href="https://doi.org/10.1007/BF01366453">Z. Phys. 52 (1929) 853</a> (Compton-Streuung).</li>
+<li>H. W. Lewis, <a href="https://doi.org/10.1103/PhysRev.78.526">Phys. Rev. 78 (1950) 526</a> (Momente der Vielfachstreuung).</li>
+<li>G. Molière, <a href="https://doi.org/10.1515/zna-1947-0302">Z. Naturforsch. 2a (1947) 133</a>; <a href="https://doi.org/10.1515/zna-1948-0203">3a (1948) 78</a> (Abschirmung und Vielfachstreuung).</li>
+<li>B. Rossi, K. Greisen, <a href="https://doi.org/10.1103/RevModPhys.13.240">Rev. Mod. Phys. 13 (1941) 240</a>; L. Eyges, <a href="https://doi.org/10.1103/PhysRev.74.1534">Phys. Rev. 74 (1948) 1534</a> (gaußförmige seitliche Ausbreitung).</li>
+<li>G. Wentzel, <a href="https://doi.org/10.1007/BF01390457">Z. Phys. 40 (1927) 590</a> (abgeschirmte Rutherford-Streuung); C. Møller, <a href="https://doi.org/10.1002/andp.19324060506">Ann. Phys. 14 (1932) 531</a> (Elektron-Elektron-Streuung).</li>
+<li>N. F. Mott, <a href="https://doi.org/10.1098/rspa.1929.0127">Proc. R. Soc. A 124 (1929) 425</a>; N. Sherman, <a href="https://doi.org/10.1103/PhysRev.103.1601">Phys. Rev. 103 (1956) 1601</a> (exact scattering on the nucleus).</li>
+<li>H. W. Koch, J. W. Motz, <a href="https://doi.org/10.1103/RevModPhys.31.920">Rev. Mod. Phys. 31 (1959) 920</a> (bremsstrahlung cross sections).</li>
+<li>M. J. Berger, S. M. Seltzer, <a href="https://nvlpubs.nist.gov/nistpubs/Legacy/IR/nbsir82-2550A.pdf">NBSIR 82-2550A</a> (1983) (how <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>S</mi><mrow><mi>r</mi><mi>a</mi><mi>d</mi></mrow></msub></mrow><annotation encoding="application/x-tex">S_{rad}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.0278em;">r</span><span class="mord mathnormal mtight">a</span><span class="mord mathnormal mtight">d</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> is made, positrons); H. Davies, H. A. Bethe, L. C. Maximon, <a href="https://doi.org/10.1103/PhysRev.93.788">Phys. Rev. 93 (1954) 788</a> (Coulomb correction); L. Kim et al., <a href="https://doi.org/10.1103/PhysRevA.33.3002">Phys. Rev. A 33 (1986) 3002</a> (bremsstrahlung of positrons); H. J. Bhabha, <a href="https://doi.org/10.1098/rspa.1936.0046">Proc. R. Soc. A 154 (1936) 195</a>.</li>
+<li>T. Tabata, <a href="https://doi.org/10.1103/PhysRev.162.336">Phys. Rev. 162 (1967) 336</a>, data as plotted in <a href="https://arxiv.org/abs/2201.07688">arXiv:2201.07688</a> (electron backscatter from gold).</li>
+<li>V. A. Plujko et al., <a href="https://arxiv.org/abs/1804.04445">arXiv:1804.04445</a> (giant dipole resonance of lead).</li>
+<li>D. K. Trubey, Y. Harima, <a href="https://www.osti.gov/servlets/purl/6401756">New buildup factor data for point kernel calculations</a>, table 3 (build-up factors of lead for a wide beam).</li>
+</ul>
+<h4>Geräte und Kalibrierung</h4>
+<ul>
+<li>G. Narayanasamy et al., <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC5690217/">Commissioning an Elekta Versa HD linear accelerator</a>, J. Appl. Clin. Med. Phys. 17(1) (2016) 179, Tabelle 1 (gemessene Tiefendosen).</li>
+<li>D. L. Saenz et al., <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC5690210/">J. Appl. Clin. Med. Phys. 17(1) (2016) 192</a>, Tabelle 2 (gemessene Streufaktoren); D. Hoffman et al., <a href="https://doi.org/10.1002/acm2.12014">J. Appl. Clin. Med. Phys. 18(1) (2017) 40</a>; B. Casar et al., <a href="https://doi.org/10.1016/j.zemedi.2016.10.001">Z. Med. Phys. 27 (2017) 232</a>; T. H. T. Nguyen et al., <a href="https://doi.org/10.1002/acm2.13106">J. Appl. Clin. Med. Phys. 22(1) (2021) 76</a> (Schwächung durch das IQM).</li>
+<li><a href="https://www.researchgate.net/publication/282537256_EP-1462_Monte_Carlo_simulation_of_the_Elekta_Agility_linear_acelerator">EP-1462</a> (2015) (Target, Filter und Aluminiumscheibe des Agility-Strahlerkopfes bei 6 MV); L. I. Schiff, <a href="https://doi.org/10.1103/PhysRev.83.252">Phys. Rev. 83 (1951) 252</a> (Bremsspektrum).</li>
+<li>15 MV: <a href="https://eprintspublications.npl.co.uk/4748/1/IR22.pdf">NPL Report IR 22</a>, Tabelle 1 (TPR<sub>20,10</sub>, Elekta Synergy); <a href="https://www.nepjol.info/index.php/NJST/article/download/100112/75620">Nepal J. Sci. Technol. 23(1)</a>, Tabellen 1 und 2 (Tiefendosen, Elekta Synergy und BJR Supplement 25); <a href="https://www.osti.gov/etdeweb/biblio/22289139">R. Linares et al. (2014)</a> and <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC12893377/">J. Med. Phys. 50 (2025) 663</a> (Elektronenenergie, Elekta Precise).</li>
+<li><a href="https://www.elekta.com/products/radiation-therapy/versa-hd/assets/versa-hd-brochure.pdf">Elekta Versa HD brochure</a>; <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC5714360">Agility MLC (J Appl Clin Med Phys)</a>; <a href="https://pubmed.ncbi.nlm.nih.gov/26894351/">Versa HD commissioning</a>.</li>
+<li>IAEA TRS-398, Absorbed Dose Determination in External Beam Radiotherapy (2000/2024); AAPM TG-51 (1999); DIN 6800-2 (Dosismessverfahren nach der Sondenmethode).</li>
+</ul>
+<h4>Darstellung</h4>
+<ul>
+<li>Farbskala Turbo: A. Mikhailov, Google AI Blog (2019).</li>
+</ul>
+<h3>Monte-Carlo-Simulation</h3>
+<h4>Übersichtsarbeiten</h4>
+<ul>
+<li>D. W. O. Rogers, <a href="https://doi.org/10.1088/0031-9155/51/13/R17">Fifty years of Monte Carlo simulations for medical physics</a>, Phys. Med. Biol. 51 (2006) R287.</li>
+<li>P. Andreo, <a href="https://doi.org/10.1186/s13014-018-1065-3">Monte Carlo simulations in radiotherapy dosimetry</a>, Radiat. Oncol. 13 (2018) 121 (frei zugänglich).</li>
+<li>I. J. Chetty et al., <a href="https://doi.org/10.1118/1.2795842">AAPM Task Group 105</a>, Med. Phys. 34 (2007) 4818 (Bestrahlungsplanung).</li>
+<li>L. Brualla et al., <a href="https://doi.org/10.1007/s00066-016-1075-8">Monte Carlo systems used for treatment planning and dose verification</a>, Strahlenther. Onkol. 193 (2017) 243.</li>
+<li>A. Ahnesjö, M. M. Aspradakis, <a href="https://doi.org/10.1088/0031-9155/44/11/201">Dose calculations for external photon beams in radiotherapy</a>, Phys. Med. Biol. 44 (1999) R99 (Alternativen).</li>
+</ul>
+<h4>Methode</h4>
+<ul>
+<li>N. Metropolis, S. Ulam, <a href="https://doi.org/10.1080/01621459.1949.10483310">The Monte Carlo method</a>, J. Am. Stat. Assoc. 44 (1949) 335; <a href="https://mcnp.lanl.gov/pdf_files/Article_1987_LAS_Metropolis_125--130.pdf">N. Metropolis</a> und <a href="https://mcnp.lanl.gov/pdf_files/Article_1987_LAS_Eckhardt_131--141.pdf">R. Eckhardt</a>, Los Alamos Science 15 (1987) (Ursprung).</li>
+<li>H. Kahn, A. W. Marshall, <a href="https://doi.org/10.1287/opre.1.5.263">J. Oper. Res. Soc. Am. 1 (1953) 263</a> (Varianzreduktion).</li>
+<li>G. Marsaglia, <a href="https://doi.org/10.1073/pnas.61.1.25">Proc. Natl. Acad. Sci. 61 (1968) 25</a>; D. Blackman, S. Vigna, <a href="https://doi.org/10.1145/3460772">ACM Trans. Math. Softw. 47 (2021) 36</a> (Zufallszahlen).</li>
+<li>M. J. Berger, Monte Carlo calculation of the penetration and diffusion of fast charged particles, Methods in Computational Physics 1 (1963) 135 (Condensed History; nicht online verfügbar).</li>
+<li>J. M. Fernández-Varea et al., <a href="https://doi.org/10.1016/0168-583X(93)95827-R">Nucl. Instrum. Methods B 73 (1993) 447</a> (gemischte Simulation, random hinge); I. Kawrakow, A. F. Bielajew, <a href="https://doi.org/10.1016/S0168-583X(98)00274-2">Nucl. Instrum. Methods B 142 (1998) 253</a> (Condensed History).</li>
+<li>H. W. Lewis, <a href="https://doi.org/10.1103/PhysRev.78.526">Phys. Rev. 78 (1950) 526</a> (Momente der Vielfachstreuung).</li>
+<li>U. Fano, <a href="https://doi.org/10.2307/3570368">Radiat. Res. 1 (1954) 237</a> (Fluenz unabhängig von der Dichte).</li>
+<li>B. R. B. Walters et al., <a href="https://doi.org/10.1118/1.1517611">Med. Phys. 29 (2002) 2745</a> (Unsicherheit Historie für Historie).</li>
+</ul>
+<h4>Codes</h4>
+<ul>
+<li>EGS: <a href="https://people.physics.carleton.ca/~drogers/pubs/papers/pirs436_history_and_overview_of_EGS4.pdf">NRC report PIRS-436</a> (Geschichte bis EGS4), <a href="https://github.com/nrc-cnrc/EGSnrc/releases">EGSnrc-Versionen</a>. MCNP: <a href="https://mcnp.lanl.gov/pdf_files/TechReport_2023_LANL_LA-UR-23-27907_JoseySood.pdf">LA-UR-23-27907</a>, <a href="https://mcnp.lanl.gov/pdf_files/TechReport_2024_LANL_LA-UR-24-28855Rev.1_Rising.pdf">LA-UR-24-28855</a> (Erscheinungsdaten).</li>
+<li>PENELOPE: <a href="https://www.oecd-nea.org/tools/abstract/detail/nea-1525">NEA-1525</a>. Geant4: <a href="https://arxiv.org/abs/2405.12159">arXiv:2405.12159</a> (Geschichte), <a href="https://geant4.org/news">Versionen</a>. <a href="https://github.com/OpenTOPAS/OpenTOPAS/releases">OpenTOPAS</a>, <a href="https://github.com/OpenGATE/opengate/releases">GATE 10</a>. FLUKA: <a href="https://arxiv.org/abs/physics/0306162">arXiv:physics/0306162</a>. Stand der Versionen: Dezember 2026.</li>
+</ul>
+<h4>Daten</h4>
+<ul>
+<li><a href="https://physics.nist.gov/PhysRefData/Xcom/html/xcom1.html">NIST XCOM</a> (Photonen-Wirkungsquerschnitte), <a href="https://physics.nist.gov/PhysRefData/Star/Text/ESTAR.html">NIST ESTAR</a> (Bremsvermögen und Reichweiten der Elektronen, Zusammensetzung von Knochen).</li>
+<li>Spektren, Bremsvermögen und Streuquerschnitte: wie auf der Seite <a href="../lead-shielding/">Bleiabschirmung im Photonenstrahl</a>, siehe dort „Quellen“.</li>
+<li>Farbskala Turbo: A. Mikhailov, Google AI Blog (2019).</li>
+</ul>
+</dialog>
+<script>
+for (const a of document.querySelectorAll("[data-pop]")) a.addEventListener("click", e => { e.preventDefault(); document.getElementById(a.dataset.pop).showModal(); });
+for (const d of document.querySelectorAll("dialog")) {  // closes with its x or a click outside
+  d.querySelector(".close").addEventListener("click", () => d.close());
+  d.addEventListener("click", e => { const r = d.getBoundingClientRect(); if (e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) d.close(); });
+}
+</script>
 </body>
 </html>

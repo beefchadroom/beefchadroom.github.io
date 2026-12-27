@@ -96,8 +96,8 @@ a.now { font-weight: bold; text-decoration: none; }
 .conv .figtitle { font-size: 14px; max-width: 360px; }
 #ddhead { margin: 1rem 5.5rem 0 !important; }
 #settings { scroll-margin-top: 5rem; }
-.term { border: 0; padding: 0; margin-left: 4px; font-size: 13px; font-weight: normal; white-space: nowrap; text-decoration: underline; }
-.term span { display: inline-block; font: bold 11px/1.5 ui-monospace, Menlo, Consolas, monospace; border: 1px solid #000; border-radius: 2px; padding: 0 4px; margin-right: 3px; }
+.term { border: 0; padding: 0; margin-left: 4px; font-size: 13px; font-weight: normal; white-space: nowrap; }
+.term span { display: inline-block; font: bold 11px/1.5 ui-monospace, Menlo, Consolas, monospace; border: 1px solid #000; border-radius: 2px; padding: 0 4px; }
 .term:hover span { background: #000; color: #fff; }
 #algpop { width: min(44rem, 92vw); }
 #algpop ol, #stepalgo ol, .method ol { margin: .6rem 0; padding-left: 1.5rem; }

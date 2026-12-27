@@ -5,8 +5,6 @@
 const GEO = { linac: "versa", sad: 100, ssd: 100, parallel: false };
 const LINACS = {
   versa: { name: "Elekta Versa HD (Agility)", sad: 100 },
-  truebeam: { name: "Varian TrueBeam", sad: 100 },
-  cyberknife: { name: "Accuray CyberKnife", sad: 80 },
 };
 // Calibration (measured, editable under the reference name): cgy per MU in water at the reference depth.
 // SSD setup (sad: 0): source-surface distance ssd, field defined at the surface.
@@ -18,11 +16,10 @@ const METHODS = {
   sad100d10: { name: "SAD100D10", sad: 100, depth: 10, field: 10 },
   s100dmax: { name: "S100Dmax", sad: 0, ssd: 100, depth: "dmax", field: 10 },
   sad100dmax: { name: "SAD100Dmax", sad: 100, depth: "dmax", field: 10 },
-  ckmsr: { name: "CyberKnife MSR", sad: 80, depth: "dmax", field: 6 },
 };
 
 // P: depth z in cm, lateral position y as fraction of the bar height (0 top, 1 bottom)
-const S = { beam: 10, phantom: 30, MU: Object.fromEntries(["6X", "10X", "15X", 6, 10, 15].map(E => [E, 100])), spectrum: true, Es: ["15X"], d: [10, 3, 5], mats: ["water", "lead", "water"], primary: true, head: true, contam: true, scatter: true, secondary: true, electrons: true, gradient: false, P: { z: 13.05, y: 0.5, fixed: true, at: {} } };  // P.fixed: P stays at the dose maximum behind the lead (at: per energy) until it is moved
+const S = { beam: 10, phantom: 30, MU: Object.fromEntries(["6X", "10X", "15X", 6, 10, 15].map(E => [E, 100])), spectrum: true, Es: ["15X"], d: [10, 0.75, 5], mats: ["water", "lead", "water"], primary: true, head: true, contam: true, scatter: true, secondary: true, electrons: true, gradient: false, P: { z: 13.05, y: 0.5, fixed: true, at: {} } };  // P.fixed: P stays at the dose maximum behind the lead (at: per energy) until it is moved
 let LMAX = 18, YMAX = 30, dragging = false, moving = false, hover = null; // drawn length: total thickness, frozen while dragging
 
 const $ = id => document.getElementById(id);
@@ -200,6 +197,8 @@ function primary(E, st, dd) {
     return ef * ddAtY(P0.dd, eo, y, h);
   };
 }
+// grid of a result (0 coarse, 1 fine, 2 finest), from its number of slabs: for estimates made from the last results
+const stageOf = (st, dd) => (dd.stage ??= ["coarse", "fine", "ultra"].findIndex(q => slabs(st, GRID[q]).length - 1 === dd.N));
 const shareKind = () => [S.mats, S.head, S.scatter, S.secondary, S.electrons].join();
 const shareOf = ds => ({ at: z => (S.electrons ? ddLin(ds, z) : kermaAt(ds.field, z)), prof: (z, u) => scatterProfile(ds.field, z, u) });
 // a result that arrives while dragging belongs to layers just left behind: it is the new basis for carrying over
@@ -208,12 +207,12 @@ function basis([src, st, ssd, parallel, , sc], dd) {
   const E = nominal(src);
   if (sc?.contam) lastContam[E] = { st, dd };
   else if (!sc) { if (src === incident(E)) lastPrim[E] = { st, ssd, parallel, dd, src, kind: primKind() }; }
-  else if (JSON.stringify(sc) === JSON.stringify(barScat()) && src === scattering(E)) lastShare[E] = { st, kind: shareKind(), base: z => perFluence(src, z, st, { primary: true }), other: shareOf(dd) };
+  else if (JSON.stringify(sc) === JSON.stringify(barScat()) && src === scattering(E)) lastShare[E] = { st, kind: shareKind(), base: z => perFluence(src, z, st, { primary: true }), other: shareOf(dd), stage: stageOf(st, dd) };
 }
 
 // other materials than in the last results: the stored results of the start set-up with the new materials are the basis
 function seed(E, st) {
-  const st0 = [10, 3, 5].map((t, i) => [st[i][0], t]), have = (src, sc) => src !== null && ["ultra", true, false].find(q => ddReady(src, st0, GEO.ssd, GEO.parallel, q, sc));
+  const st0 = [10, 0.75, 5].map((t, i) => [st[i][0], t]), have = (src, sc) => src !== null && ["ultra", true, false].find(q => ddReady(src, st0, GEO.ssd, GEO.parallel, q, sc));
   for (const [src, sc, old] of [[incident(E), undefined, lastPrim], [scattering(E), barScat(), lastShare], [incident(E), { contam: true }, lastContam]]) {
     if (old[E] && matKey(old[E].st) === matKey(st)) continue;
     const q = have(src, sc);
@@ -226,7 +225,7 @@ function doseMap(E, st = stack()) {
   const all = [used, pending, guess];
   used = new Set(); pending = guess = false;
   const map = doseOf(E, st);
-  seen[E] = { used, pending, guess };
+  seen[E] = { used, pending, guess, st: guess && lastPrim[E] ? lastPrim[E].st : st };
   [used, pending, guess] = [all[0], all[1] || pending, all[2] || guess];
   return map;
 }
@@ -237,7 +236,7 @@ function doseOf(E, st) {
   const src = incident(E), dd = src !== null && get(src, st, GEO.ssd);
   if (dd) lastPrim[E] = { st, ssd: GEO.ssd, parallel: GEO.parallel, dd, src, kind: primKind() };
   let open = src !== null && S.electrons && !dd && !usable(E, st);  // parts still missing: no dose is shown, only the materials
-  if (src !== null && S.electrons && !dd && !open) guess = true;
+  if (src !== null && S.electrons && !dd && !open) { guess = true; used.add(stageOf(lastPrim[E].st, lastPrim[E].dd)); }
   const withEl = src !== null && !open ? primary(E, st, dd) : () => 0, prim = z => (src === null ? 0 : perFluence(src, z, st, { primary: true }));
   // the other photons: with their electrons, or (without electron transport) absorbed on the spot
   let other = null;
@@ -245,10 +244,10 @@ function doseOf(E, st) {
     const sc = barScat(), from = scattering(E), ds = get(from, st, GEO.ssd, sc), kind = shareKind(), base = z => perFluence(from, z, st, { primary: true });
     if (ds) {
       other = shareOf(ds);
-      lastShare[E] = { st, kind, base, other };
+      lastShare[E] = { st, kind, base, other, stage: stageOf(st, ds) };
     } else if (lastShare[E]?.kind === kind) {
       const L = lastShare[E], old = z => oldDepth(L.st, st, z);
-      guess = true;
+      guess = true; used.add(L.stage);
       // their share of the dose grows about in proportion to the mean free paths passed (build-up factor)
       other = { at: z => { const o = old(z), p0 = depthPath(E, o, L.st); return base(z) * L.other.at(o) / L.base(o) * (p0 > 0 ? depthPath(E, z, st) / p0 : 1); }, prof: (z, u) => L.other.prof(old(z), u) };
     } else open = true;
@@ -332,6 +331,17 @@ function dmaxBehind(map) {
   for (const { top, t } of layers) for (let k = 0, n = Math.max(Math.round(t / 0.1), 1), w = t / n; k < n; k++) { const z = top + (k + 0.5) * w, d = map(z); if (d > high) { high = d; best = z; } }
   return best;
 }
+// highest dose on the axis as a mean over 1 mm, never across a boundary: the end of the colour scale, the same on every screen (at the
+// lead the dose changes within fractions of a millimetre, a single pixel there depends on the size of the pixels)
+function highestMean(map) {
+  let top = 0, high = 1e-30;
+  S.mats.forEach((m, i) => {
+    const t = S.d[i], n = Math.max(Math.round(t / 0.1), 1), w = t / n;
+    if (t > 0 && m !== "gap") for (let k = 0; k < n; k++) { let s = 0; for (let q = 0; q < 10; q++) s += map(top + (k + (q + 0.5) / 10) * w); if (s / 10 > high) high = s / 10; }
+    top += t;
+  });
+  return high;
+}
 const pz = E => (S.P.fixed ? S.P.at[E] ?? S.P.z : S.P.z);  // fixed: every energy has its own maximum
 const total = () => S.d[0] + S.d[1] + S.d[2];
 const width = () => $("bars").querySelector(".bar")?.clientWidth || 1;
@@ -400,15 +410,15 @@ function readout() {
 
 }
 
-// the grid of the dose shown, per beam: that of the primary photons, or a coarser one still in use for the others
+// the grid of the dose shown, per beam: that of the primary photons, or a coarser one still in use for the others; ≈: the dose is
+// estimated from earlier results, and this is their grid
 function gridNow() {
   const text = E => {
-    const { used, pending, guess } = seen[E] ?? { pending: true };
+    const { used, pending, guess, st } = seen[E] ?? { pending: true };
     if (pending) return tr("computing …", "rechnet …");
     if (!S.electrons) return "–";
-    if (guess || used.has(-1)) return tr("estimate, computing …", "Schätzung, rechnet …");
-    const q = used.has(0) ? "coarse" : used.has(1) && !used.has(2) ? "fine" : "ultra", e = slabs(stack(), GRID[q]), d = e.slice(1).map((z, i) => 10 * (z - e[i])), mm = v => fn(+v.toPrecision(2));
-    return `${{ coarse: tr("coarse", "grob"), fine: tr("fine", "fein"), ultra: tr("finest", "feinst") }[q]}, ${mm(Math.min(...d))}–${mm(Math.max(...d))} mm`;
+    const q = used.has(0) ? "coarse" : used.has(1) && !used.has(2) ? "fine" : "ultra", e = slabs(st, GRID[q]), d = e.slice(1).map((z, i) => 10 * (z - e[i])), mm = v => fn(+v.toPrecision(2));
+    return `${guess ? "≈ " : ""}${{ coarse: tr("coarse", "grob"), fine: tr("fine", "fein"), ultra: tr("finest", "feinst") }[q]}, ${mm(Math.min(...d))}–${mm(Math.max(...d))} mm`;
   };
   const Es = inOrder(S.Es), t = Es.map(text);
   $("gridnow").textContent = new Set(t).size === 1 ? t[0] : Es.map((E, i) => `${beamName(E)} ${t[i]}`).join("; ");
@@ -434,9 +444,8 @@ function draw() {
     const n = Math.ceil(b.clientWidth * dpr);
     return Array.from({ length: n }, (_, i) => { const z = (i + 0.5) / n * LMAX; return z <= total() ? maps[k](z) : NaN; });
   });
-  const highest = Math.max(...all.flat().filter(Number.isFinite), 1e-30);
-  // scale: 0 to the highest dose, or a fixed range set in the colour table
-  const lo = FIX.on ? FIX.lo : 0, max = FIX.on ? Math.max(FIX.hi, lo + 1e-9) : highest;
+  // scale: 0 to the highest dose (mean over 1 mm), or a fixed range set in the colour table
+  const lo = FIX.on ? FIX.lo : 0, max = FIX.on ? Math.max(FIX.hi, lo + 1e-9) : Math.max(...maps.map(highestMean));
   const frac = d => (d - lo) / (max - lo);
   turn++;
   bars.forEach((b, k) => {
@@ -688,7 +697,8 @@ $("scalepop").querySelector(".close").addEventListener("click", () => $("scalepo
 
 // lead benefit graph: lead thickness above which the dose maximum in the water behind it is below the one behind a gap (benefit.js);
 // with one energy, the ratio D_max(lead) / D_max(gap) as a gradient (blue below 1, red above, log scale to 2/3 and 1.5)
-const BEN = { X0: 52, X1: 404, Y0: 254, Y1: 10, ax: 40, img: {}, rows: {} };
+const BEN = { W: 630, H: 448, X0: 58, X1: 629, Y0: 392, Y1: 8,  // the frame ends at the right edge, as the bar does
+  img: {}, grids: {}, view: null, at: {} };  // view: part shown in the large graph (null: as in the small one); at: part shown, by graph
 // smooth curve through points without overshoot (monotone cubic, Fritsch-Carlson 1980)
 function smooth(x, y) {
   const n = x.length, h = [], d = [], m = [];
@@ -705,157 +715,197 @@ function smooth(x, y) {
     return y[i] * (1 + 2 * u) * w * w + m[i] * h[i] * u * w * w + y[i + 1] * u * u * (1 + 2 * w) - m[i + 1] * h[i] * u * u * w;
   };
 }
-const benCurve = E => smooth(BENEFIT.a, BENEFIT.t[E]);  // through the calculated points
+// a grid of benefit.js: water depths a, thickness of the line t, and for every depth a curve through log2 of the ratio over the lead thickness
+const benGrid = E => (BEN.grids[E] ??= (() => {
+  const B = BENEFIT, col = (t, v) => smooth([0, ...t], [0, ...v]);
+  return B.c ? { a: B.a[E], t: B.t[E], cols: B.c[E].map(([t, v]) => col(t, v)) } : { a: B.a, t: B.t[E], cols: B.r[E].map(v => col(B.ts, v.map(Math.log2))) };
+})());
+const benMax = () => [BENEFIT.amax ?? BENEFIT.a.at(-1), BENEFIT.tmax ?? BENEFIT.ts.at(-1)];  // calculated range: water, lead (cm)
+const benCurve = E => smooth(benGrid(E).a, benGrid(E).t);  // through the calculated points
+// the set-up shown is one of those in the graph: circle and ratio belong to it only then (contaminant electrons are left out of the graph)
+const benSame = () => S.mats.join() === "water,lead,water" && S.beam === 10 && S.phantom >= 20 && GEO.ssd === 100 && GEO.sad === 100 && !GEO.parallel && S.primary && S.scatter && S.secondary && S.electrons && (S.head || !S.spectrum);
 const benColour = l => {  // l: log2 of the ratio
   const v = Math.max(-1, Math.min(1, l / Math.log2(1.5))), c = v < 0 ? [40, 90, 210] : [210, 40, 40], f = Math.abs(v);
   return c.map(x => Math.round(255 + (x - 255) * f));
 };
-// log2 of D_max(lead) / D_max(gap), smooth along both axes (lead on a log scale; no lead gives 1): for a depth of water, a function of the lead
-const benRatio = E => {
-  const B = BENEFIT, rows = (BEN.rows[E] ??= B.ts.map((_, j) => smooth(B.a, B.r[E].map(v => Math.log2(v[j]))))), lt = B.ts.map(Math.log);
-  return a => { const f = smooth(lt, rows.map(g => g(a))); return t => (t > 0 ? f(Math.log(t)) * Math.min(t / B.ts[0], 1) : 0); };
-};
-function benImage(E, tmax) {  // gradient as a data URL, made once per energy and scale
-  const key = E + "/" + tmax;
+// log2 of D_max(lead) / D_max(gap) for a lead thickness t, as a function of the water depth; no lead gives 0
+const benRow = (E, t) => { const G = benGrid(E); return smooth(G.a, G.cols.map(f => f(t))); };
+const benRatio = E => a => t => benRow(E, t)(a);
+function benImage(E, v) {  // gradient as a data URL; the last ones are kept
+  const key = [E, v.a0, v.a1, v.t0, v.t1].join("/");
   if (key in BEN.img) return BEN.img[key];
-  const W = 2 * (BEN.X1 - BEN.X0), H = 2 * (BEN.Y0 - BEN.Y1), cv = document.createElement("canvas");
+  const W = BEN.X1 - BEN.X0, H = BEN.Y0 - BEN.Y1, cv = document.createElement("canvas");
   cv.width = W; cv.height = H;
   const ctx = cv.getContext && cv.getContext("2d");
-  if (!ctx) return (BEN.img[key] = "");
+  if (!ctx) return "";
   const im = ctx.createImageData(W, H);
-  const ratio = benRatio(E);
-  for (let x = 0; x < W; x++) {
-    const col = ratio(BEN.ax * (x + 0.5) / W);
-    for (let y = 0; y < H; y++) {
-      const t = tmax * (1 - (y + 0.5) / H), c = benColour(col(t)), k = 4 * (y * W + x);
-      im.data[k] = c[0]; im.data[k + 1] = c[1]; im.data[k + 2] = c[2]; im.data[k + 3] = 255;
-    }
+  for (let y = 0; y < H; y++) {
+    const f = benRow(E, v.t1 - (v.t1 - v.t0) * (y + 0.5) / H);
+    for (let x = 0; x < W; x++) { const c = benColour(f(v.a0 + (v.a1 - v.a0) * (x + 0.5) / W)), k = 4 * (y * W + x); im.data[k] = c[0]; im.data[k + 1] = c[1]; im.data[k + 2] = c[2]; im.data[k + 3] = 255; }
   }
   ctx.putImageData(im, 0, 0);
+  const old = Object.keys(BEN.img); if (old.length > 12) delete BEN.img[old[0]];
   return (BEN.img[key] = cv.toDataURL());
 }
 function benTop(Es) {  // end of the lead axis: the lines lie roughly in the middle
-  const t = Es.flatMap(E => BENEFIT.t[E]), lo = Math.min(...t), hi = Math.max(...t), v = Math.max(0.93 * (lo + hi), 1.25 * hi);
+  const t = Es.flatMap(E => { const G = benGrid(E); return G.t.filter((_, i) => G.a[i] <= 40); }), lo = Math.min(...t), hi = Math.max(...t), v = Math.max(0.93 * (lo + hi), 1.25 * hi);
   return [0.5, 0.6, 0.8, 1, 1.2, 1.5, 2, 2.5, 3, 3.5].find(q => q >= v) ?? 3.5;
 }
-function benefitGraph() {  // Origin-style frame: box, inward major and minor ticks on all four sides, light grid
-  const B = BENEFIT, { X0, X1, Y0, Y1, ax } = BEN, Es = inOrder(S.Es).filter(E => E in B.t);
-  const tmax = benTop(Es);
-  const x = a => X0 + (X1 - X0) * a / ax, y = t => Y0 - (Y0 - Y1) * t / tmax;
-  const ty = tmax > 2.5 ? 1 : tmax > 1.2 ? 0.5 : tmax > 0.6 ? 0.2 : 0.1, one = Es.length === 1;
-  const seq = (top, d) => Array.from({ length: Math.floor(top / d + 1e-9) + 1 }, (_, k) => +(k * d).toFixed(6));
-  const xs = seq(ax, 5), xm = seq(ax, 1), ys = seq(tmax, ty), ym = seq(tmax, ty / (ty === 0.2 ? 4 : 5));
-  let s = "";
-  if (one) { const url = benImage(Es[0], tmax); if (url) s += `<image href="${url}" x="${X0}" y="${Y1}" width="${X1 - X0}" height="${Y0 - Y1}" preserveAspectRatio="none"/>`; }
-  s += `<g stroke="#000" stroke-opacity="0.08" stroke-width="0.6">`;
-  xm.filter(a => !xs.includes(a)).forEach(a => (s += `<path d="M${x(a)} ${Y0}V${Y1}"/>`));
-  ym.filter(t => !ys.some(v => Math.abs(v - t) < 1e-9)).forEach(t => (s += `<path d="M${X0} ${y(t)}H${X1}"/>`));
-  s += `</g><g stroke="#000" stroke-opacity="0.2" stroke-width="0.8">`;
-  xs.filter(a => a > 0 && a < ax).forEach(a => (s += `<path d="M${x(a)} ${Y0}V${Y1}"/>`));
-  ys.filter(t => t > 0 && t < tmax).forEach(t => (s += `<path d="M${X0} ${y(t)}H${X1}"/>`));
-  s += `</g><g stroke="#000" fill="none">`;
-  const curve = E => {  // no line where any lead lowers the maximum
-    const f = benCurve(E); let d = "", pen = false;
-    for (let i = 0; i <= 800; i++) { const a = i * ax / 800, t = f(a); if (t > 0) d += `${pen ? "L" : "M"}${x(a).toFixed(2)} ${y(t).toFixed(2)}`; pen = t > 0; }
-    return d;
-  };
-  for (const E of Es) s += `<path stroke-width="2.5" stroke-linejoin="round" d="${curve(E)}"/>`;
-  s += `<rect x="${X0}" y="${Y1}" width="${X1 - X0}" height="${Y0 - Y1}" stroke-width="1.5"/><g stroke-width="1.2">`;
-  xm.forEach(a => { const L = xs.includes(a) ? 7 : 4; s += `<path d="M${x(a)} ${Y0}v${-L}M${x(a)} ${Y1}v${L}"/>`; });
-  ym.forEach(t => { const L = ys.some(v => Math.abs(v - t) < 1e-9) ? 7 : 4; s += `<path d="M${X0} ${y(t)}h${L}M${X1} ${y(t)}h${-L}"/>`; });
-  s += `</g></g><g font-family="Arial, Helvetica, sans-serif" font-size="13" text-anchor="middle">`;
-  xs.forEach(a => (s += `<text x="${x(a)}" y="${Y0 + 17}">${a}</text>`));
-  ys.forEach(t => (s += `<text x="${X0 - 6}" y="${y(t) + 4.5}" text-anchor="end">${fn(t)}</text>`));
-  for (const E of Es) s += `<text x="${X1 - 8}" y="${y(B.t[E].at(-1)) - 7}" text-anchor="end">${beamName(E)}</text>`;
-  s += `<text x="${(X0 + X1) / 2}" y="${Y0 + 36}" font-size="14">${tr("water depth in front of the lead (cm)", "Wassertiefe vor dem Blei (cm)")}</text>`;
-  s += `<text transform="translate(14 ${(Y0 + Y1) / 2}) rotate(-90)" font-size="14">${tr("lead thickness (cm)", "Bleidicke (cm)")}</text></g>`;
-  // legend: curve of every beam, colour of the ratio, set-up
-  const D = r => `D<tspan dy="3" font-size="9">max</tspan><tspan dy="-3">${r}</tspan>`, water = S.mats.join() === "water,lead,water";
-  const items = [[`${D(tr(" equal", " gleich"))}`, `<path d="M0 0h22" stroke="#000" stroke-width="2.5"/>`], ...(one ? [[D(tr(" higher with lead", " mit Blei höher")), `<rect y="-5" width="22" height="10" fill="rgb(${benColour(0.47)})"/>`], [D(tr(" lower with lead", " mit Blei niedriger")), `<rect y="-5" width="22" height="10" fill="rgb(${benColour(-0.47)})"/>`]] : []), ...(water ? Es.map(E => [`${D(tr(" ratio", "-Verhältnis"))}${one ? "" : " " + beamName(E)} = <tspan class="benratio" data-e="${E}"></tspan>`, `<circle cx="11" r="4.5" fill="#fff" stroke="#000" stroke-width="1.8"/>`]) : [])], lw = one || !water ? 146 : 200;
-  s += `<g font-family="Arial, Helvetica, sans-serif" font-size="11"><rect x="${X1 - 10 - lw}" y="${Y1 + 10}" width="${lw}" height="${items.length * 15 + 7}" fill="#fff" stroke="#000" stroke-width="0.8"/>`;
-  items.forEach(([t, mark], i) => (s += `<g transform="translate(${X1 - 3 - lw} ${Y1 + 21 + 15 * i})">${mark}<text x="28" y="4">${t}</text></g>`));
-  s += "</g>";
-  // the set-up as a point that can be dragged; beyond the axes it stays on the frame, in grey
-  BEN.tmax = tmax;
-  if (S.mats.join() === "water,lead,water") s += `<circle r="5" stroke="#000" stroke-width="1.8"/><circle class="bendot" r="13" fill="none" pointer-events="all"/>`;
-  $("bengraph").innerHTML = s;
-  if ($("benview").open) $("benbig").innerHTML = s;
+const benStep = d => { const p = 10 ** Math.floor(Math.log10(d / 5)); return [1, 2, 5, 10].map(q => q * p).find(q => d / q <= 9); };  // distance of the major ticks for the length d
+function benefitGraph() {
+  const Es = inOrder(S.Es).filter(E => E in BENEFIT.t), full = { a0: 0, a1: 40, t0: 0, t1: benTop(Es) };
+  BEN.at = { bengraph: full, benbig: BEN.view ?? full };
+  $("bengraph").innerHTML = benDraw(Es, full, "small");
+  if ($("benview").open && Es.length) {
+    $("benbig").innerHTML = benDraw(Es, BEN.at.benbig, "big");
+    benTitle(Es);
+  }
   benDot();
 }
+function benDraw(Es, v, id) {  // Origin-style frame: box, inward major and minor ticks on all four sides, light grid
+  const { X0, X1, Y0, Y1 } = BEN, one = Es.length === 1, x = a => X0 + (X1 - X0) * (a - v.a0) / (v.a1 - v.a0), y = t => Y0 - (Y0 - Y1) * (t - v.t0) / (v.t1 - v.t0);
+  const seq = (lo, hi, d) => { const o = []; for (let k = Math.ceil(lo / d - 1e-9); k * d <= hi + 1e-9 * d; k++) o.push(+(k * d).toFixed(6)); return o; }, minor = d => d / (/^0*[.]?0*2/.test(String(d)) ? 4 : 5);
+  const dx = benStep(v.a1 - v.a0), dy = benStep(v.t1 - v.t0), xs = seq(v.a0, v.a1, dx), xm = seq(v.a0, v.a1, minor(dx)), ys = seq(v.t0, v.t1, dy), ym = seq(v.t0, v.t1, minor(dy));
+  const has = (l, q) => l.some(k => Math.abs(k - q) < 1e-7), in1 = a => a > v.a0 + 1e-7 && a < v.a1 - 1e-7, in2 = t => t > v.t0 + 1e-7 && t < v.t1 - 1e-7;
+  let s = "";
+  if (one) { const url = benImage(Es[0], v); if (url) s += `<image href="${url}" x="${X0}" y="${Y1}" width="${X1 - X0}" height="${Y0 - Y1}" preserveAspectRatio="none"/>`; }
+  s += `<g stroke="#000" stroke-opacity="0.08" stroke-width="0.6">`;
+  xm.filter(a => !has(xs, a)).forEach(a => (s += `<path d="M${x(a)} ${Y0}V${Y1}"/>`));
+  ym.filter(t => !has(ys, t)).forEach(t => (s += `<path d="M${X0} ${y(t)}H${X1}"/>`));
+  s += `</g><g stroke="#000" stroke-opacity="0.2" stroke-width="0.8">`;
+  xs.filter(in1).forEach(a => (s += `<path d="M${x(a)} ${Y0}V${Y1}"/>`));
+  ys.filter(in2).forEach(t => (s += `<path d="M${X0} ${y(t)}H${X1}"/>`));
+  s += `</g><clipPath id="benclip-${id}"><rect x="${X0}" y="${Y1}" width="${X1 - X0}" height="${Y0 - Y1}"/></clipPath><g stroke="#000" fill="none">`;
+  const curve = E => {  // no line where any lead lowers the maximum
+    const f = benCurve(E); let d = "", pen = false;
+    for (let i = 0; i <= 800; i++) { const a = v.a0 + i * (v.a1 - v.a0) / 800, t = f(a); if (t > 0) d += `${pen ? "L" : "M"}${x(a).toFixed(2)} ${y(t).toFixed(2)}`; pen = t > 0; }
+    return d;
+  };
+  for (const E of Es) s += `<path stroke-width="3.9" stroke-linejoin="round" clip-path="url(#benclip-${id})" d="${curve(E)}"/>`;
+  s += `<rect x="${X0}" y="${Y1}" width="${X1 - X0}" height="${Y0 - Y1}" stroke-width="1.5"/><g stroke-width="1.2">`;
+  xm.concat(xs).forEach(a => { const L = has(xs, a) ? 7 : 4; s += `<path d="M${x(a)} ${Y0}v${-L}M${x(a)} ${Y1}v${L}"/>`; });
+  ym.concat(ys).forEach(t => { const L = has(ys, t) ? 7 : 4; s += `<path d="M${X0} ${y(t)}h${L}M${X1} ${y(t)}h${-L}"/>`; });
+  s += `</g></g><g font-family="Arial, Helvetica, sans-serif" font-size="15" text-anchor="middle">`;
+  xs.forEach(a => (s += `<text x="${x(a)}" y="${Y0 + 20}">${fn(a)}</text>`));
+  ys.forEach(t => (s += `<text x="${X0 - 6}" y="${y(t) + 5}" text-anchor="end">${fn(t)}</text>`));
+  for (const E of Es) { const t = benCurve(E)(v.a1); if (t > v.t0 && y(t) > Y1 + 22) s += `<text x="${X1 - 8}" y="${y(t) - 8}" text-anchor="end">${beamName(E)}</text>`; }
+  s += `<text x="${(X0 + X1) / 2}" y="${Y0 + 45}" font-size="16">${tr("water depth in front of the lead (cm)", "Wassertiefe vor dem Blei (cm)")}</text>`;
+  s += `<text transform="translate(16 ${(Y0 + Y1) / 2}) rotate(-90)" font-size="16">${tr("lead thickness (cm)", "Bleidicke (cm)")}</text></g>`;
+  // legend: curve of every beam, colour of the ratio, set-up
+  const D = r => `D<tspan dy="4" font-size="11">max</tspan><tspan dy="-4">${r}</tspan>`, same = benSame();
+  const items = [[`${D(tr(" equal", " gleich"))}`, `<path d="M0 0h22" stroke="#000" stroke-width="3.9"/>`], ...(one ? [[D(tr(" higher with lead", " mit Blei höher")), `<rect y="-5" width="22" height="10" fill="rgb(${benColour(0.47)})"/>`], [D(tr(" lower with lead", " mit Blei niedriger")), `<rect y="-5" width="22" height="10" fill="rgb(${benColour(-0.47)})"/>`]] : []), ...(same ? Es.map(E => [`${D(tr(" ratio", "-Verhältnis"))}${one ? "" : " " + beamName(E)} = <tspan class="benratio" data-e="${E}"></tspan>`, `<circle cx="11" r="4.5" fill="#fff" stroke="#000" stroke-width="1.8"/>`]) : [])], lw = one || !same ? 200 : 275;
+  s += `<g font-family="Arial, Helvetica, sans-serif" font-size="15"><rect x="${X1 - 14 - lw}" y="${Y1 + 14}" width="${lw}" height="${items.length * 21 + 9}" fill="#fff" stroke="#000" stroke-width="0.8"/>`;
+  items.forEach(([t, mark], i) => (s += `<g transform="translate(${X1 - 5 - lw} ${Y1 + 29 + 21 * i})">${mark}<text x="30" y="5">${t}</text></g>`));
+  s += "</g>";
+  // the set-up as a point that can be dragged; beyond the axes it stays on the frame, in grey
+  if (same) s += `<circle r="5" stroke="#000" stroke-width="1.8"/><circle class="bendot" r="13" fill="none" pointer-events="all"/>`;
+  return s;
+}
+function benTitle(Es) {
+  const one = Es.length === 1;
+  const de = Es.map(E => (typeof E === "number" ? `${E}-MeV` : beamName(E).replace(" ", "-")) + "-"), en = Es.map(beamName), and = (a, w) => (a.length > 1 ? a.slice(0, -1).join(", ") + w + a.at(-1) : a[0]);
+  const tail = tr(`for ${one ? "a " : ""}${and(en, " and ")} photon beam${one ? "" : "s"} in water, field 10 × 10 cm², SSD 100 cm, without contaminant electrons`, `für ${one ? "einen " : ""}${one ? de[0] : and(de, " und ")}${one ? "Photonenstrahl" : "Photonenstrahlen"} in Wasser, Feld 10 × 10 cm², SSD 100 cm, ohne Kontaminationselektronen`);
+  heading($("fig-ben"))(one ? tr("Maximum dose behind a layer of lead relative to that behind a gap of the same thickness, as a function of the water depth in front of the lead and the lead thickness, ", "Maximale Dosis hinter einer Bleischicht relativ zu der hinter einem gleich dicken Spalt, in Abhängigkeit von der Wassertiefe vor dem Blei und der Bleidicke, ") + tail
+    : tr("Lead thickness at which the maximum dose behind the lead equals that behind a gap of the same thickness, as a function of the water depth in front of the lead, ", "Bleidicke, bei der die maximale Dosis hinter dem Blei gleich der hinter einem gleich dicken Spalt ist, in Abhängigkeit von der Wassertiefe vor dem Blei, ") + tail);
+}
 function benDot() {
-  const { X0, X1, Y0, Y1, ax, tmax } = BEN, [a, t] = S.d;
-  document.querySelectorAll(".benratio").forEach(e => {  // ratio at the point; none outside the calculated range
-    const E = keyOf(parseFloat(e.dataset.e));
-    e.textContent = a > ax || t > BENEFIT.ts.at(-1) ? "–" : fx(2 ** benRatio(E)(a)(t), 2);
+  const { X0, X1, Y0, Y1 } = BEN, [a, t] = S.d, [amax, tmax] = benMax();
+  document.querySelectorAll(".benratio").forEach(e => {  // ratio at the point; none outside the calculated range or for another set-up
+    e.textContent = a > amax || t > tmax || !benSame() ? "–" : fx(2 ** benRatio(keyOf(parseFloat(e.dataset.e)))(a)(t), 2);
   });
-  document.querySelectorAll("#bengraph > circle, #benbig > circle").forEach(c => {
-    c.setAttribute("cx", X0 + (X1 - X0) * Math.min(a, ax) / ax);
-    c.setAttribute("cy", Y0 - (Y0 - Y1) * Math.min(t, tmax) / tmax);
-    if (!c.classList.contains("bendot")) c.setAttribute("fill", a > ax || t > tmax ? "#bbb" : "#fff");
+  for (const id of ["bengraph", "benbig"]) document.querySelectorAll(`#${id} > circle`).forEach(c => {
+    const v = BEN.at[id], p = (a - v.a0) / (v.a1 - v.a0), q = (t - v.t0) / (v.t1 - v.t0), k = z => Math.min(Math.max(z, 0), 1);
+    c.setAttribute("cx", X0 + (X1 - X0) * k(p));
+    c.setAttribute("cy", Y0 - (Y0 - Y1) * k(q));
+    if (!c.classList.contains("bendot")) c.setAttribute("fill", k(p) !== p || k(q) !== q ? "#bbb" : "#fff");
   });
 }
 // the graph on its own, and its export as SVG or PNG (made in the browser, nothing is sent anywhere)
 function benFile() {
   const svg = $("benbig").cloneNode(true);
   svg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-  svg.setAttribute("width", 840); svg.setAttribute("height", 600);
-  svg.insertAdjacentHTML("afterbegin", '<rect width="420" height="300" fill="#fff"/>');
+  svg.setAttribute("viewBox", `0 0 ${BEN.W + 14} ${BEN.H}`); svg.setAttribute("width", BEN.W + 14); svg.setAttribute("height", BEN.H);
+  svg.insertAdjacentHTML("afterbegin", `<rect width="${BEN.W + 14}" height="${BEN.H}" fill="#fff"/>`);
   return new XMLSerializer().serializeToString(svg);
 }
 function benSave(blob, name) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
-// a click in the graph moves the point there, holding drags it: water before the lead and lead thickness; a double click opens the
-// large view and leaves the set-up as it was
-let benBefore = null;  // { t, d }: time of the first click and the set-up before it
+// small graph: a click moves the point there, holding drags it (water before the lead and lead thickness); a double click opens the large
+// one and leaves the set-up as it was. Large graph: the point is moved by dragging it or with a click, dragging elsewhere moves the part
+// shown, the wheel or two fingers zoom at the mouse
+let benBefore = null;  // { t, x, y, d }: time and place of the first click and the set-up before it
+const benZoom = (f, p = 0.5, q = 0.5) => {  // factor f around the place p, q (0 to 1) of the frame; never beyond the calculated range
+  const v = BEN.at.benbig, [A, T] = benMax(), fit = (lo, len, max) => { len = Math.min(len, max); lo = Math.min(Math.max(lo, 0), max - len); return [lo, lo + len]; };
+  const da = Math.max((v.a1 - v.a0) * f, 0.5), dt = Math.max((v.t1 - v.t0) * f, 0.02), [a0, a1] = fit(v.a0 + p * (v.a1 - v.a0 - da), da, A), [t0, t1] = fit(v.t0 + q * (v.t1 - v.t0 - dt), dt, T);
+  BEN.view = { a0, a1, t0, t1 }; benSoon();
+};
+let benWait = false;
+const benSoon = () => { if (!benWait) { benWait = true; requestAnimationFrame(() => { benWait = false; benefitGraph(); }); } };
+const benPlace = (svg, ev) => { const r = svg.getBoundingClientRect(), k = BEN.W / r.width, px = (ev.clientX - r.left) * k, py = (ev.clientY - r.top) * k; return { k, px, py, p: (px - BEN.X0) / (BEN.X1 - BEN.X0), q: (BEN.Y0 - py) / (BEN.Y0 - BEN.Y1) }; };
+$("benbig").addEventListener("wheel", ev => {
+  const { p, q } = benPlace($("benbig"), ev); if (p < 0 || p > 1 || q < 0 || q > 1) return;
+  ev.preventDefault(); benZoom(Math.exp(Math.min(Math.max(ev.deltaY, -60), 60) * (ev.ctrlKey ? 0.012 : 0.004)), p, q);
+}, { passive: false });
+$("benin").addEventListener("click", () => benZoom(0.5)); $("benout").addEventListener("click", () => benZoom(2));
+$("benall").addEventListener("click", () => { const [a1, t1] = benMax(); BEN.view = { a0: 0, a1, t0: 0, t1 }; benefitGraph(); });
+$("benreset").addEventListener("click", () => { BEN.view = null; benefitGraph(); });
 for (const id of ["bengraph", "benbig"]) {
   const svg = $(id);
   svg.addEventListener("pointerdown", ev => {
-    const { X0, X1, Y0, Y1, ax, tmax } = BEN, r = svg.getBoundingClientRect(), k = 420 / r.width, dot = ev.target.classList.contains("bendot");
-    const px = (ev.clientX - r.left) * k, py = (ev.clientY - r.top) * k;
-    if (ev.button || S.mats.join() !== "water,lead,water" || !(dot || (px >= X0 && px <= X1 && py >= Y1 && py <= Y0))) return;
+    const { X0, X1, Y0, Y1 } = BEN, v = BEN.at[id], { k, px, py, p, q } = benPlace(svg, ev), dot = ev.target.classList.contains("bendot"), big = id === "benbig", set = benSame();
+    if (ev.button || !(set || big) || !(dot || (p >= 0 && p <= 1 && q >= 0 && q <= 1))) return;
     ev.preventDefault();
     svg.setPointerCapture(ev.pointerId);  // on the graph itself, which stays
-    dragging = true;
-    if (!benBefore || ev.timeStamp - benBefore.t > 600) benBefore = { t: ev.timeStamp, d: [...S.d] };
+    const listen = (move, end) => { const stop = e => { svg.removeEventListener("pointermove", move); svg.removeEventListener("pointerup", stop); svg.removeEventListener("pointercancel", stop); end(e); }; svg.addEventListener("pointermove", move); svg.addEventListener("pointerup", stop); svg.addEventListener("pointercancel", stop); };
+    const da = (v.a1 - v.a0) / (X1 - X0), dt = (v.t1 - v.t0) / (Y0 - Y1);  // cm per unit of the picture
     // the point itself is held where it was taken, elsewhere it comes to the pointer
     const dx = (dot ? +ev.target.getAttribute("cx") : px) - ev.clientX * k, dy = (dot ? +ev.target.getAttribute("cy") : py) - ev.clientY * k;
-    const step = (v, top, n) => Math.round(Math.min(Math.max(v, 0), top) * n) / n;  // n steps per cm
+    const step = (x, lo, hi, d) => { const n = d < 0.002 ? 1000 : d < 0.02 ? 100 : 20; return Math.round(Math.min(Math.max(x, lo), hi) * n) / n; };  // d: cm per unit of the picture
     // near a line the point goes onto it: the nearest point of the line, lead thickness to 0.001 cm
-    const line = inOrder(S.Es).filter(E => E in BENEFIT.t).flatMap(E => { const f = benCurve(E); return Array.from({ length: 20 * ax + 1 }, (_, i) => [i / 20, Math.round(f(i / 20) * 1000) / 1000]); }).filter(p => p[1] > 0);
+    const line = inOrder(S.Es).filter(E => E in BENEFIT.t).flatMap(E => { const f = benCurve(E); return Array.from({ length: 801 }, (_, i) => { const a = +(v.a0 + i * (v.a1 - v.a0) / 800).toFixed(3); return [a, Math.round(f(a) * 1000) / 1000]; }); }).filter(o => o[1] > 0);
     const near = (a, t) => {
       let best = null, d = 6;
-      for (const p of line) { const q = Math.hypot((p[0] - a) / ax * (X1 - X0), (p[1] - t) / tmax * (Y0 - Y1)); if (q < d) { d = q; best = p; } }
+      for (const o of line) { const h = Math.hypot((o[0] - a) / da, (o[1] - t) / dt); if (h < d) { d = h; best = o; } }
       return best;
     };
-    const move = e => {
-      const a0 = (e.clientX * k + dx - X0) / (X1 - X0) * ax, t0 = (Y0 - e.clientY * k - dy) / (Y0 - Y1) * tmax;
-      const [a, t] = near(a0, t0) ?? [step(a0, ax, 20), step(t0, tmax, 100)];
+    const place = e => {
+      const a0 = v.a0 + (e.clientX * k + dx - X0) * da, t0 = v.t0 + (Y0 - e.clientY * k - dy) * dt;
+      const [a, t] = near(a0, t0) ?? [step(a0, v.a0, v.a1, da), step(t0, v.t0, v.t1, dt)];
       if (a === S.d[0] && t === S.d[1]) return;
       S.d[0] = a; S.d[1] = t;
       LMAX = Math.max(total(), 0.1);  // the bars keep showing the whole set-up
       benDot(); drawSoon();
     };
-    const end = () => {
-      svg.removeEventListener("pointermove", move);
-      svg.removeEventListener("pointerup", end); svg.removeEventListener("pointercancel", end);
-      dragging = false; draw();
-    };
-    svg.addEventListener("pointermove", move);
-    svg.addEventListener("pointerup", end); svg.addEventListener("pointercancel", end);
-    if (!dot) move(ev);
+    if (big && !dot) {  // move the part shown; without a movement it was a click
+      let moved = false; const [A, T] = benMax();
+      return listen(e => {
+        const x = (e.clientX - ev.clientX) * k, y = (e.clientY - ev.clientY) * k; if (!moved && Math.hypot(x, y) < 5) return; moved = true;
+        const a = Math.min(Math.max(v.a0 - x * da, 0), A - (v.a1 - v.a0)), t = Math.min(Math.max(v.t0 + y * dt, 0), T - (v.t1 - v.t0));
+        BEN.view = { a0: a, a1: a + v.a1 - v.a0, t0: t, t1: t + v.t1 - v.t0 }; benSoon();
+      }, e => { if (!moved && set && e.type === "pointerup") { place(e); draw(); } });
+    }
+    if (!big) {  // a second press at the same place is a double click; the browser reports none here, because the first one has redrawn the graph
+      const b = benBefore; benBefore = { t: ev.timeStamp, x: ev.clientX, y: ev.clientY, d: [...S.d] };
+      if (b && ev.timeStamp - b.t < 400 && Math.hypot(ev.clientX - b.x, ev.clientY - b.y) < 6) { benBefore = null; return svg.addEventListener("pointerup", () => benOpen(b.d), { once: true }); }
+    }
+    dragging = true;
+    listen(place, () => { dragging = false; draw(); });
+    if (!dot) place(ev);
   });
 }
-$("bengraph").addEventListener("dblclick", () => {
-  if (benBefore) { S.d = benBefore.d; LMAX = Math.max(total(), 0.1); draw(); }
-  $("benview").showModal(); benefitGraph();
-});
+function benOpen(d) {  // the large graph; d: the set-up before the first click, which has moved the point
+  if ($("benview").open) return;
+  if (d) { S.d = d; LMAX = Math.max(total(), 0.1); draw(); }
+  BEN.view = null; $("benview").showModal(); benefitGraph();
+}
+$("bengraph").addEventListener("dblclick", () => benOpen());  // next to the frame, where a click moves nothing
 $("bensvg").addEventListener("click", () => benSave(new Blob([benFile()], { type: "image/svg+xml" }), "lead-benefit.svg"));
 $("benpng").addEventListener("click", () => {
   const img = new Image();
   img.onload = () => {
-    const c = document.createElement("canvas"); c.width = 2520; c.height = 1800;
+    const c = document.createElement("canvas"); c.width = 4 * (BEN.W + 14); c.height = 4 * BEN.H;
     c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
     c.toBlob(b => benSave(b, "lead-benefit.png"));
   };
@@ -876,8 +926,9 @@ function greyParts() {
   for (const [t, sw] of Object.entries(PARTS)) document.querySelectorAll(`#physics .full .t-${t}`).forEach(el => el.classList.toggle("off", !sw.split(" ").some(on)));
   // the version with only the active parts, with and without electron transport: inactive terms and their plus signs are hidden
   const terms = ["phip", "phih", "phis", "phie"].filter(t => PARTS[t].split(" ").some(on)), c = on("contam");
+  const all = terms.length === 4 && c && on("electrons");  // the first line says it already
   document.querySelectorAll("#physics .active").forEach(el => {
-    el.hidden = el.dataset.on !== (!terms.length && !c ? "none" : !terms.length ? "contam" : on("electrons") ? "electrons" : "kerma");
+    el.hidden = all || el.dataset.on !== (!terms.length && !c ? "none" : !terms.length ? "contam" : on("electrons") ? "electrons" : "kerma");
     for (const t of ["phip", "phih", "phis", "phie"]) { el.querySelectorAll(`.t-${t}`).forEach(q => (q.style.display = terms.includes(t) ? "" : "none")); el.querySelectorAll(`.plus-${t}`).forEach(q => (q.style.display = terms.includes(t) && terms[0] !== t ? "" : "none")); }
     el.querySelectorAll(".t-cont, .plus-cont").forEach(q => (q.style.display = c ? "" : "none"));
   });

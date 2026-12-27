@@ -526,6 +526,15 @@ function hard(g, sp = -1) {  // Moller up to 1/2 for electrons, Bhabha up to 1 f
   }
   return (HARD[key] = { k: out, reach });
 }
+// The two points per population leave a pattern of the depth grid in the dose: neighbouring slabs deviate in opposite directions (6 MV:
+// 0.4 % rms, up to 1.7 %; the pattern follows the slab thickness, not the energy step). Neighbours of the same material exchange a
+// quarter of their deviation from the local slope: the energy is conserved, linear profiles and the slabs at a boundary stay as they are
+function evenOut(D, edges, mat) {
+  const h = j => edges[j + 1] - edges[j], z = j => (edges[j] + edges[j + 1]) / 2, F = new Float64Array(D.length + 1);  // F[j]: from slab j to slab j - 1
+  for (let j = 1; j < D.length - 2; j++) if (mat[j] && mat[j - 1] === mat[j] && mat[j + 1] === mat[j] && mat[j + 2] === mat[j])
+    F[j + 1] = Math.min(h(j), h(j + 1)) / 4 * (D[j + 1] - D[j] - (D[j + 2] - D[j - 1]) / (z(j + 2) - z(j - 1)) * (z(j + 1) - z(j)));
+  return D.map((d, j) => d + (F[j + 1] - F[j]) / h(j));
+}
 function transfer(sm, m, g, k) {
   if (!sm.K[k]) sm.K[k] = expm(rateAt(m, sm.T[k], g.dirs, sm.sp), sm.h[k], g.dirs);
   return sm.K[k];
@@ -784,7 +793,7 @@ function* depthSteps(E, st, ssd, parallel, fine = true, scat) {
   if (sec && sp > 0) for (let a = 0; a < N * Q; a++) sec.rest[(a / Q) | 0] += n[a];
   for (let a = 0; a < N * Q; a++) if (n[a] > 0 && mat[(a / Q) | 0]) put((a / Q) | 0, n[a] * T[NK - 1] * collisionFraction(mat[(a / Q) | 0], T_MIN), xs[a] / n[a]);
   }
-  const D = Array.from(dep, (e, i) => (mat[i] ? e * inv[i] / (MAT[mat[i]].rho * dzA[i]) : NaN));
+  const D = evenOut(evenOut(Array.from(dep, (e, i) => (mat[i] ? e * inv[i] / (MAT[mat[i]].rho * dzA[i]) : NaN)), edges, mat), edges, mat);
   // per slab: share of the deposit in each lateral-width bin, and the widest bin used
   const share = new Float64Array(N * NS), wide = new Float64Array(N);
   for (let j = 0; j < N; j++) for (let b = 0; b < NS; b++) {

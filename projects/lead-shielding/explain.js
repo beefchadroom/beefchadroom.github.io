@@ -36,7 +36,7 @@ function frame({ x0, y0, w, h, x, y, xlab, ylab, title, back = "" }) {  // back:
       if (ok) d += `${pen ? "L" : "M"}${px(a).toFixed(1)} ${py(b).toFixed(1)}`;
       pen = ok;
     }
-    return `<path d="${d}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round" ${extra}/>`;
+    return `<path d="${d}" fill="none" stroke="${col}" stroke-width="3.1" stroke-linejoin="round" ${extra}/>`;
   };
   return { s, x: px, y: py, line };
 }
@@ -50,7 +50,7 @@ function legend(x, y, items, width) {
       : kind === "dot" ? `<circle cx="${a + 13}" cy="${m}" r="3" fill="${col}"/>`
       : kind === "ring" ? `<circle cx="${a + 13}" cy="${m}" r="3.5" fill="#fff" stroke="${col}" stroke-width="1.5"/>`
       : kind === "wave" ? `<path d="M${a} ${m}q3.25 -8 6.5 0t6.5 0t6.5 0t6.5 0" fill="none" stroke="${col}" stroke-width="1.6"/>`
-      : `<path d="M${a} ${m}h26" stroke="${col}" stroke-width="2" ${kind === "dash" ? DASH : ""}/>`;
+      : `<path d="M${a} ${m}h26" stroke="${col}" stroke-width="3.1" ${kind === "dash" ? DASH : ""}/>`;
     s += `<text x="${a + 33}" y="${m + 4}">${name}</text>`;
   });
   return s;
@@ -61,6 +61,17 @@ const words = (x, y, t, col = "#000", anchor = "start") => `<text x="${x}" y="${
 const geo = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => a * (b / a) ** (i / n));
 const DEPTH = { a: 0, b: XL, step: 5, minor: 1 };
 const layers = (px, y, h) => { let s = "", z = 0; for (const [m, t] of XST) { s += `<rect x="${px(z)}" y="${y}" width="${px(z + t) - px(z)}" height="${h}" fill="${paint(tint(m))}"/>`; z += t; } return s; };
+
+// ---- heading above a graph: "Fig. n." and what is plotted, for which set-up, against what; numbered in the order of the page ----
+function heading(host) {
+  let p = host.querySelector(".figtitle"), last = null;
+  if (!p) { p = document.createElement("p"); p.className = "figtitle"; p.append(document.createElement("span"), " ", algButton(host.id)); host.prepend(p); }
+  const no = [...document.querySelectorAll("figure.fig")].indexOf(host) + 1;
+  return t => { if (t !== last) p.firstChild.innerHTML = `${tr("Fig.", "Abb.")} ${no}. ${(last = t).replace(/(\d) (MeV|MV|MU|cm)/g, "$1\u00a0$2")}`; };  // animations call it for every picture; a number stays with its unit
+}
+const layerText = list => { const t = list.map(([m, d]) => `${fn(+d.toFixed(2))} cm ${matName(m)}`); return t.length > 1 ? t.slice(0, -1).join(", ") + tr(" and ", " und ") + t.at(-1) : t[0]; };
+const beamText = B => tr(`${beamName(B)} photon beam`, `${beamName(B).replace(" ", "-")}-Photonenstrahl`);
+const FIELDTEXT = tr("field 10 × 10 cm², SSD 100 cm, 100 MU", "Feld 10 × 10 cm², SSD 100 cm, 100 MU");  // of explain-data.js
 
 // ---- controls: choice of a value, and play / pause with a slider for the time ----
 function choice(host, values, key, unit, redraw) {
@@ -99,24 +110,25 @@ const canvasHost = host => { const d = document.createElement("div"); host.appen
 
 // ---- photons through the layers: photon i of 40 interacts where the exponential law reaches the share (i + 1/2) / 40 ----
 function figAtten(host) {
-  const pic = canvasHost(host), W = 900, x0 = 60, w = 824, N = 40, px = z => x0 + w * z / XL, yr = i => 14 + i * 4.6;
+  const title = heading(host), pic = canvasHost(host), W = 900, x0 = 60, w = 824, N = 40, Y = 24, G = 252, px = z => x0 + w * z / XL, yr = i => Y + 8 + i * 4.6;  // Y, G: top of the paths and of the graph
   let stop = [];
   const path = z => depthPath(X.E, z, XST), prep = () => {
     stop = Array.from({ length: N }, (_, k) => { const q = -Math.log(1 - ((k * 17 % N) + 0.5) / N); if (q > path(XL)) return Infinity; let a = 0, b = XL; for (let i = 0; i < 40; i++) { const c = (a + b) / 2; if (path(c) < q) a = c; else b = c; } return a; });
   };
   prep();
   const draw = t => {
-    const z = t * XL, f = frame({ x0, y0: 212, w, h: 150, x: DEPTH, y: { a: 0, b: 1, step: 0.2, minor: 0.1 }, xlab: tr("depth (cm)", "Tiefe (cm)"), ylab: "Φ / Φ₀", back: layers(px, 212, 150) });
-    let s = layers(px, 6, 194) + `<rect x="${x0}" y="6" width="${w}" height="194" fill="none" stroke="#000" stroke-width="1.4"/>`;
+    title(tr(`Attenuation of primary photons of ${X.E} MeV as a function of depth, in ${layerText(XST)}, without the inverse square law`, `Schwächung von Primärphotonen mit ${X.E} MeV in Abhängigkeit von der Tiefe, in ${layerText(XST)}, ohne Abstandsquadratgesetz`));
+    const z = t * XL, f = frame({ x0, y0: G, w, h: 150, title: tr("Primary fluence, relative to the surface", "Primärfluenz, relativ zur Oberfläche"), x: DEPTH, y: { a: 0, b: 1, step: 0.2, minor: 0.1 }, xlab: tr("depth (cm)", "Tiefe (cm)"), ylab: "Φ / Φ₀", back: layers(px, G, 150) });
+    let s = words(x0 + w / 2, Y - 7, `<tspan font-size="13">${tr("Paths of 40 primary photons up to their first interaction", "Bahnen von 40 Primärphotonen bis zur ersten Wechselwirkung")}</tspan>`, "#000", "middle") + layers(px, Y, 194) + `<rect x="${x0}" y="${Y}" width="${w}" height="194" fill="none" stroke="#000" stroke-width="1.4"/>`;
     stop.forEach((d, i) => {
       const e = Math.min(z, d), y = yr(i);
       s += `<path d="M${x0} ${y}H${px(e)}" stroke="#000" stroke-opacity="0.25"/>`;
       s += d <= z ? `<circle cx="${px(d)}" cy="${y}" r="3" fill="#fff" stroke="#c0392b" stroke-width="1.4"/>` : `<circle cx="${px(e)}" cy="${y}" r="2.2"/>`;
     });
     const pts = []; for (let q = 0; q <= z + 1e-9; q += 0.1) pts.push([q, Math.exp(-path(q))]); pts.push([z, Math.exp(-path(z))]);
-    s += legend(px(XL) - 208, 14, [[tr("primary photon", "Primärphoton"), "dot", "#000"], [tr("interaction", "Wechselwirkung"), "ring", XC.pair]], 200);
-    s += f.s + f.line(pts, "#000") + legend(px(XL) - 208, 220, [[tr("primary fluence", "Primärfluenz") + `: ${fx(100 * Math.exp(-path(z)), 0)} %`, "line", "#000"]], 200);
-    pic.innerHTML = svg(W, 402, s);
+    s += legend(px(XL) - 208, Y + 8, [[tr("primary photon", "Primärphoton"), "dot", "#000"], [tr("interaction", "Wechselwirkung"), "ring", XC.pair]], 200);
+    s += f.s + f.line(pts, "#000") + legend(px(XL) - 208, G + 8, [[tr("primary fluence", "Primärfluenz") + `: ${fx(100 * Math.exp(-path(z)), 0)} %`, "line", "#000"]], 200);
+    pic.innerHTML = svg(W, 442, s);
   };
   choice(host, [6, 10, 15], "E", "MeV", redraw);
   const a = animate(host, 6, draw);
@@ -133,6 +145,7 @@ const pairXS = (m, E) => {  // from the table, interpolated without the steep fa
 };
 const comptonXS = (m, E) => NA * MAT[m].ZA * sigC(E) * xsAt(m, "bound", E);
 function figXs(host) {
+  heading(host)(tr("Mass attenuation coefficient of water and lead as a function of the photon energy, by type of interaction, without coherent scattering", "Massenschwächungskoeffizient von Wasser und Blei in Abhängigkeit von der Photonenenergie, nach Art der Wechselwirkung, ohne kohärente Streuung"));
   let s = "";
   ["water", "lead"].forEach((m, k) => {
     const f = frame({ x0: 62 + k * 444, y0: 24, w: 376, h: 290, x: { a: 0.1, b: 20, log: true }, y: { a: 1e-3, b: 10, log: true }, title: matName(m), xlab: tr("photon energy (MeV)", "Photonenenergie (MeV)"), ylab: k ? "" : "μ/ρ (cm²/g)" });
@@ -140,12 +153,12 @@ function figXs(host) {
     s += f.s + f.line(at(c.map((v, i) => v + p[i] + h[i])), "#000") + f.line(at(c), XC.compton) + f.line(at(p), XC.pair) + f.line(at(h), XC.photo);
     if (!k) s += legend(f.x(20) - 158, 34, [[tr("total", "gesamt"), "line", "#000"], ["Compton", "line", XC.compton], [tr("pair production", "Paarbildung"), "line", XC.pair], [tr("photoelectric effect", "Photoeffekt"), "line", XC.photo]], 148);
   });
-  host.innerHTML = svg(900, 356, s);
+  canvasHost(host).innerHTML = svg(900, 356, s);
 }
 
 // ---- Compton kinematics with the angle as a slider ----
 function figCompton(host) {
-  const pic = canvasHost(host), wave = (x, y, L, dir) => {  // photon as a wavy line
+  const title = heading(host), pic = canvasHost(host), wave = (x, y, L, dir) => {  // photon as a wavy line
     const n = Math.max(Math.round(L / 1.5), 2), c = Math.cos(dir), q = Math.sin(dir); let d = "";
     for (let i = 0; i <= n; i++) { const r = L * i / n, a = 4 * Math.sin(r / 2.2) * Math.min(1, r / 6, (L - r) / 6); d += `${i ? "L" : "M"}${(x + r * c + a * q).toFixed(1)} ${(y - r * q + a * c).toFixed(1)}`; }
     return `<path d="${d}" fill="none" stroke="${XC.compton}" stroke-width="1.6"/>`;
@@ -153,14 +166,15 @@ function figCompton(host) {
   const draw = () => {
     const th = X.theta * Math.PI / 180, e = X.E / ME, Ep = X.E / (1 + e * (1 - Math.cos(th))), T = X.E - Ep, cx = 215, cy = 150, L = 190;
     const te = T > 1e-9 ? Math.acos(comptonCos(X.E, T)) : Math.PI / 2, deg = v => fx(v * 180 / Math.PI, 0) + "°";
-    let s = `<path d="M${cx} ${cy}H415" stroke="#999" stroke-dasharray="2 4"/>` + wave(cx - L, cy, L - 6, 0) + wave(cx, cy, Math.max(L * Ep / X.E, 5), th);
+    title(tr(`Compton scattering of a ${X.E} MeV photon by a free electron, for a photon scattering angle of θ = ${fx(X.theta, 0)}°`, `Compton-Streuung eines Photons mit ${X.E} MeV an einem freien Elektron, für einen Streuwinkel des Photons von θ = ${fx(X.theta, 0)}°`));
+    let s = words(219, 17, `<tspan font-size="13">${tr("Directions and energies, line length proportional to energy", "Richtungen und Energien, Linienlänge proportional zur Energie")}</tspan>`, "#000", "middle") + `<path d="M${cx} ${cy}H415" stroke="#999" stroke-dasharray="2 4"/>` + wave(cx - L, cy, L - 6, 0) + wave(cx, cy, Math.max(L * Ep / X.E, 5), th);
     s += `<path d="M${cx} ${cy}l${L * T / X.E * Math.cos(te)} ${L * T / X.E * Math.sin(te)}" stroke="#c0392b" stroke-width="2.4"/><circle cx="${cx}" cy="${cy}" r="4"/>`;
     s += legend(24, 296, [[tr("incident photon", "einfallendes Photon") + `: E = ${X.E} MeV`, "wave", XC.compton], [tr("scattered photon", "gestreutes Photon") + `: E′ = ${fx(Ep, 2)} MeV, θ = ${fx(X.theta, 0)}°`, "wave", XC.compton], [tr("electron", "Elektron") + `: T = ${fx(T, 2)} MeV, θₑ = ${deg(te)}`, "line", XC.pair]], 390);
     // d sigma / d theta, scaled to its maximum
     const p = a => { const u = 1 - Math.cos(a), xi = 1 / (1 + e * u); return Math.sin(a) * xi * xi * (xi + 1 / xi - Math.sin(a) ** 2); };
     const pts = Array.from({ length: 361 }, (_, i) => [i / 2, p(i * Math.PI / 360)]), top = Math.max(...pts.map(q => q[1]));
-    const f = frame({ x0: 496, y0: 14, w: 388, h: 300, x: { a: 0, b: 180, step: 45, minor: 15 }, y: { a: 0, b: 1, step: 0.2, minor: 0.1 }, xlab: tr("photon scattering angle θ (°)", "Streuwinkel θ des Photons (°)"), ylab: "dσ/dθ (" + tr("max.", "Max.") + " = 1)" });
-    s += f.s + f.line(pts.map(([a, v]) => [a, v / top]), "#000") + `<circle cx="${f.x(X.theta)}" cy="${f.y(p(th) / top)}" r="5" fill="${XC.compton}"/><circle class="grab" cx="${f.x(X.theta)}" cy="${f.y(p(th) / top)}" r="14" fill="none" pointer-events="all"/>` + legend(f.x(180) - 186, 24, [["Klein–Nishina", "line", "#000"], [tr("selected angle", "gewählter Winkel"), "dot", XC.compton]], 176);
+    const f = frame({ x0: 496, y0: 24, w: 388, h: 290, title: tr("Distribution of the scattering angle (Klein–Nishina)", "Verteilung des Streuwinkels (Klein–Nishina)"), x: { a: 0, b: 180, step: 45, minor: 15 }, y: { a: 0, b: 1, step: 0.2, minor: 0.1 }, xlab: tr("photon scattering angle θ (°)", "Streuwinkel θ des Photons (°)"), ylab: "dσ/dθ (" + tr("max.", "Max.") + " = 1)" });
+    s += f.s + f.line(pts.map(([a, v]) => [a, v / top]), "#000") + `<circle cx="${f.x(X.theta)}" cy="${f.y(p(th) / top)}" r="5" fill="${XC.compton}"/><circle class="grab" cx="${f.x(X.theta)}" cy="${f.y(p(th) / top)}" r="14" fill="none" pointer-events="all"/>` + legend(f.x(180) - 186, 34, [["Klein–Nishina", "line", "#000"], [tr("selected angle", "gewählter Winkel"), "dot", XC.compton]], 176);
     pic.innerHTML = svg(900, 362, s);
   };
   choice(host, [6, 10, 15], "E", "MeV", redraw);
@@ -180,7 +194,8 @@ function figCompton(host) {
 
 // ---- start energies ----
 function figSpec(host) {
-  const pic = canvasHost(host), draw = () => {
+  const title = heading(host), pic = canvasHost(host), draw = () => {
+    title(tr(`Energy spectrum of the electrons and positrons released by ${X.E} MeV photons in water and lead, per interacting photon, without photoelectrons`, `Energiespektrum der von Photonen mit ${X.E} MeV in Wasser und Blei freigesetzten Elektronen und Positronen, pro wechselwirkendem Photon, ohne Photoelektronen`));
     let s = "";
     ["water", "lead"].forEach((m, k) => {
       const E = X.E, M = MAT[m], n = 150, tot = muTot(m, E), curve = (kind, tm, per) => spectrum(m, E, kind, n).map(([T, w]) => [T, w * n / tm * M[kind][E] / tot * per]);
@@ -197,23 +212,24 @@ function figSpec(host) {
 }
 
 // ---- stopping power, range and length over which the direction is forgotten (lambda from the worker) ----
-function figStop(host, lam) {
+function figStop(host, lam) {  // drawn again when lambda is there
+  heading(host)(tr("Stopping power, range and transport mean free path of electrons in water and lead as a function of their kinetic energy", "Bremsvermögen, Reichweite und Transportweglänge von Elektronen in Wasser und Blei in Abhängigkeit von ihrer kinetischen Energie"));
   const T = geo(0.1, 20, 80), at = g => T.map(t => [t, g(t)]), ax = { a: 0.1, b: 20, log: true }, xlab = tr("kinetic energy T (MeV)", "kinetische Energie T (MeV)"), W = matName("water"), P = matName("lead");
-  const l = frame({ x0: 62, y0: 14, w: 376, h: 300, x: ax, y: { a: 0.001, b: 100, log: true }, xlab, ylab: "S/ρ (MeV cm²/g)" });
-  const r = frame({ x0: 506, y0: 14, w: 376, h: 300, x: ax, y: { a: 0.001, b: 100, log: true }, xlab, ylab: "R, λ (g/cm²)" });
+  const l = frame({ x0: 62, y0: 24, w: 376, h: 290, title: tr("Mass stopping power: collisions and radiation", "Massenbremsvermögen: Stöße und Strahlung"), x: ax, y: { a: 0.001, b: 100, log: true }, xlab, ylab: "S/ρ (MeV cm²/g)" });
+  const r = frame({ x0: 506, y0: 24, w: 376, h: 290, title: tr("CSDA range R and transport mean free path λ", "CSDA-Reichweite R und Transportweglänge λ"), x: ax, y: { a: 0.001, b: 100, log: true }, xlab, ylab: "R, λ (g/cm²)" });
   let s = l.s + r.s;
   for (const m of ["water", "lead"]) {
     s += l.line(at(t => sCol(m, t)), XC[m]) + l.line(at(t => sRad(m, t)), XC[m], DASH) + r.line(at(t => range(m, t)), XC[m]);
     if (lam) s += r.line(lam.T.map((t, i) => [t, lam[m][i]]), XC[m], DASH);
   }
   const four = (a, b) => [[`${a}, ${W}`, "line", XC.water], [`${a}, ${P}`, "line", XC.lead], [`${b}, ${W}`, "dash", XC.water], [`${b}, ${P}`, "dash", XC.lead]];
-  s += legend(74, 24, four("S_col", "S_rad").map(([n, ...q]) => [n.replace(/_(...)/, (_, i) => `<tspan dy="3" font-size="9">${i}</tspan><tspan dy="-3">\u200b</tspan>`), ...q]), 118) + legend(518, 24, four("R", "λ"), 104);
-  host.innerHTML = svg(900, 356, s);
+  s += legend(74, 34, four("S_col", "S_rad").map(([n, ...q]) => [n.replace(/_(...)/, (_, i) => `<tspan dy="3" font-size="9">${i}</tspan><tspan dy="-3">\u200b</tspan>`), ...q]), 118) + legend(518, 34, four("R", "λ"), 104);
+  (host.querySelector("div") ?? canvasHost(host)).innerHTML = svg(900, 356, s);
 }
 
-// ---- electrons from a point: electron density (black) and deposited energy (colour), water and lead side by side ----
+// ---- electrons from a point: position of the electrons (black) and deposited energy (colour), water and lead side by side ----
 function figCloud(host, ask) {
-  const row = document.createElement("div"); row.className = "clouds"; host.append(row);
+  const title = heading(host), row = document.createElement("div"); row.className = "clouds"; host.append(row);
   const { W, H, Z0, span, steps } = CLOUD, F = 4, BX = { x0: 56, y0: 24, w: 376, h: 376 * H / W }, SW = 440, SH = BX.y0 + BX.h + 42;  // F: enlargement; BX: frame in the picture
   const parts = ["water", "lead"].map(m => {
     const d = document.createElement("div"), c = document.createElement("canvas"), o = document.createElement("div"), small = document.createElement("canvas");
@@ -228,6 +244,8 @@ function figCloud(host, ask) {
     p.pic.innerHTML = svg(SW, SH, f.s + (paths ? `<clipPath id="cut-${p.m}"><rect x="${BX.x0}" y="${BX.y0}" width="${BX.w}" height="${BX.h}"/></clipPath><g clip-path="url(#cut-${p.m})">${paths(v => f.x(v * (mm ? 10 : 1)), v => f.y(v * (mm ? 10 : 1)))}</g>` : "") + `<path d="M${f.x(u)} ${BX.y0}V${BX.y0 + BX.h}" stroke="#000" stroke-width="1.4" stroke-dasharray="2 4"/><circle cx="${f.x(0)}" cy="${f.y(0)}" r="4" fill="none" stroke="#000" stroke-width="1.4"/>`);
   };
   const draw = t => {
+    title(X.single ? tr(`Paths of 20 electrons with an initial energy of ${X.T0} MeV, emitted from a point in water and in lead`, `Bahnen von 20 Elektronen mit einer Anfangsenergie von ${X.T0} MeV, von einem Punkt in Wasser und in Blei emittiert`)
+      : tr(`Position and deposited energy of electrons with an initial energy of ${X.T0} MeV, emitted from a point in water and in lead`, `Ort und deponierte Energie von Elektronen mit einer Anfangsenergie von ${X.T0} MeV, von einem Punkt in Wasser und in Blei emittiert`));
     for (const p of parts) {
       const q = p.runs[X.T0], ways = p.paths[X.T0];
       if (!q || !p.g || (X.single && !ways)) { p.pic.innerHTML = svg(SW, SH, `<rect x="${BX.x0}" y="${BX.y0}" width="${BX.w}" height="${BX.h}" fill="none" stroke="#000" stroke-width="1.4"/>` + words(BX.x0 + BX.w / 2, BX.y0 - 7, matName(p.m) + tr(": computing …", ": rechnet …"), "#000", "middle")); p.g?.clearRect?.(0, 0, W * F, H * F); continue; }
@@ -257,7 +275,7 @@ function figCloud(host, ask) {
   const names = () => (key.innerHTML = svg(900, 28, `<defs><linearGradient id="dep">${grad}</linearGradient><radialGradient id="den"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient></defs><rect x="56" y="1" width="826" height="26" fill="#fff" stroke="#000" stroke-width="0.8"/>`
     + (X.single ? `<path d="M66 14h40" stroke="${XC.el}" stroke-width="1.4"/>` + words(114, 18, tr("path of an electron", "Bahn eines Elektrons")) + `<circle cx="292" cy="14" r="3"/>` + words(302, 18, tr("electron", "Elektron")) + `<circle cx="412" cy="14" r="3" fill="#fff" stroke="#000"/>` + words(422, 18, tr("stopped electron", "gestopptes Elektron"))
       : `<rect x="66" y="8" width="70" height="12" fill="url(#dep)" stroke="#000" stroke-width="0.6"/>` + words(144, 18, tr("deposited energy, 0 to max. (√ scale)", "deponierte Energie, 0 bis Max. (√-Skala)"))
-    + `<ellipse cx="412" cy="14" rx="13" ry="9" fill="url(#den)"/>` + words(432, 18, tr("electron density", "Elektronendichte")))
+    + `<ellipse cx="412" cy="14" rx="13" ry="9" fill="url(#den)"/>` + words(432, 18, tr("electrons", "Elektronen")))
     + `<circle cx="566" cy="14" r="4" fill="none" stroke="#000" stroke-width="1.4"/>` + words(578, 18, tr("emission point", "Emissionspunkt")) + `<path d="M712 5v18" stroke="#000" stroke-width="1.4" stroke-dasharray="2 4"/>` + words(722, 18, tr("CSDA range", "CSDA-Reichweite"))));
   names(); host.append(key);
   let a = null;
@@ -278,19 +296,20 @@ function figCloud(host, ask) {
 
 // ---- volume integral, evaluated up to the starting depth z' ----
 function figBuild(host) {
-  const pic = canvasHost(host), D = EXPLAIN, n = D.cut.length - 1, nz = D.z.length;
+  const title = heading(host), pic = canvasHost(host), D = EXPLAIN, n = D.cut.length - 1, nz = D.z.length;
   const val = (B, i, j) => { const [a, v] = D.from[B][i]; return v[j - a] ?? 0; };
   const draw = t => {
+    title(tr(`Dose and collision kerma of the primary photons on the central axis as a function of depth, for a ${beamText(X.B)} in ${layerText(XST)}, ${FIELDTEXT}`, `Dosis und Stoßkerma der Primärphotonen auf der Zentralachse in Abhängigkeit von der Tiefe, für einen ${beamText(X.B)} in ${layerText(XST)}, ${FIELDTEXT}`));
     const B = X.B, z = t * XL; let i = 0; while (i < n - 1 && D.cut[i + 1] <= z) i++;
     const part = Math.min((z - D.cut[i]) / (D.cut[i + 1] - D.cut[i]), 1), top = 250, sum = new Float64Array(nz);
     for (let q = 0; q <= i; q++) for (let j = 0; j < nz; j++) sum[j] += val(B, q, j) * (q < i ? 1 : part);
     const f = frame({ x0: 60, y0: 10, w: 824, h: 300, x: DEPTH, y: { a: 0, b: top, step: 50, minor: 10 }, xlab: tr("depth (cm)", "Tiefe (cm)"), ylab: tr("dose (cGy)", "Dosis (cGy)"), back: layers(z => 60 + 824 * z / XL, 10, 300) });
     const k = 100 / CALIB.cal[[B, 100, 10, 10, 0, false].join()], own = D.z.map((_, j) => val(B, i, j)), scale = 60 / Math.max(...own);
-    const kerma = [0, 1, 2].map(l => { const a = [0, 10, 13][l], b = [10, 13, 18][l]; return Array.from({ length: 41 }, (_, q) => { const zz = Math.min(Math.max(a + (b - a) * q / 40, a + 1e-6), b - 1e-6); return [zz, k * perFluence(B, zz, XST, { primary: true }, 100)]; }); });
+    const kerma = [0, 1, 2].map(l => { const a = [0, 10, 13][l], b = Math.min([10, 13, 18][l], z); return b <= a ? [] : Array.from({ length: 41 }, (_, q) => { const zz = Math.min(Math.max(a + (b - a) * q / 40, a + 1e-6), b - 1e-6); return [zz, k * perFluence(B + "@0", zz, XST, { primary: true }, 100)]; }); });
     let s = f.s + `<path d="M${f.x(0)} ${f.y(0)}${D.z.map((zz, j) => `L${f.x(zz).toFixed(1)} ${f.y(Math.min(sum[j], top)).toFixed(1)}`).join("")}L${f.x(XL)} ${f.y(0)}Z" fill="#000" fill-opacity="0.18"/>`;
     s += kerma.map(p => f.line(p, "#000", DASH)).join("") + f.line(D.z.map((zz, j) => [zz, sum[j]]), "#000");
     if (t < 1) s += f.line(D.z.map((zz, j) => [zz, own[j] * scale]).filter(p => p[1] > 0.05), XC.pair) + `<path d="M${f.x(z)} 10v300" stroke="${XC.pair}" stroke-width="1"/>` + words(f.x(z) + (z > 16 ? -5 : 5), 302, "z′", XC.pair, z > 16 ? "end" : "start");
-    s += legend(f.x(XL) - 282, 20, [[tr("dose, starting depths up to z′", "Dosis, Starttiefen bis z′"), "line", "#000"], [tr("contribution of the depth z′ (scaled)", "Beitrag der Tiefe z′ (skaliert)"), "line", XC.pair], [tr("collision kerma", "Stoßkerma"), "dash", "#000"]], 272);
+    s += legend(f.x(XL) - 282, 20, [[tr("dose, starting depths up to z′", "Dosis, Starttiefen bis z′"), "line", "#000"], [tr("contribution of the depth z′ (scaled)", "Beitrag der Tiefe z′ (skaliert)"), "line", XC.pair], [tr("collision kerma up to z′", "Stoßkerma bis z′"), "dash", "#000"]], 272);
     pic.innerHTML = svg(900, 350, s);
   };
   choice(host, ["6X", "10X", "15X"], "B", "", redraw);
@@ -300,7 +319,8 @@ function figBuild(host) {
 
 // ---- dose by kind of photon ----
 function figParts(host) {
-  const pic = canvasHost(host), draw = () => {
+  const title = heading(host), pic = canvasHost(host), draw = () => {
+    title(tr(`Contributions to the dose on the central axis as a function of depth, for a ${beamText(X.B)} in ${layerText(XST)}, ${FIELDTEXT}`, `Beiträge zur Dosis auf der Zentralachse in Abhängigkeit von der Tiefe, für einen ${beamText(X.B)} in ${layerText(XST)}, ${FIELDTEXT}`));
     const D = EXPLAIN, P = D.parts[X.B], f = frame({ x0: 60, y0: 10, w: 824, h: 300, x: DEPTH, y: { a: 0, b: 250, step: 50, minor: 10 }, xlab: tr("depth (cm)", "Tiefe (cm)"), ylab: tr("dose (cGy)", "Dosis (cGy)"), back: layers(z => 60 + 824 * z / XL, 10, 300) });
     const at = v => D.z.map((z, j) => [z, v[j]]);
     const s = f.s + f.line(at(P[0].map((_, j) => P.reduce((q, p) => q + p[j], 0))), "#000") + f.line(at(P[0]), "#000", DASH) + f.line(at(P[1]), XC.photo) + f.line(at(P[2]), XC.scat) + f.line(at(P[3]), XC.el) + f.line(at(P[4]), XC.cont)
@@ -318,8 +338,9 @@ const MEASURED = {  // S_cp of a Versa HD at 10 cm depth, SSD 100 cm (Saenz et a
   "10X": [[5, 0.923], [7, 0.959], [8, 0.975], [10, 1], [12, 1.022], [15, 1.047], [20, 1.076], [25, 1.094], [30, 1.108], [35, 1.117], [40, 1.12]],
 };
 function figScp(host) {
-  const pic = canvasHost(host), draw = () => {
-    const D = EXPLAIN.scp[X.B], n = photonsOf(X.B).reduce((q, p) => q + p[1], 0), Sc = w => photonsOf(`${X.B}@${w}`).reduce((q, p) => q + p[1], 0) / n, ws = Array.from({ length: 77 }, (_, i) => 2 + i / 2), sub = (a, b) => `${a}<tspan dy="3" font-size="9">${b}</tspan><tspan dy="-3">\u200b</tspan>`;
+  const title = heading(host), pic = canvasHost(host), draw = () => {
+    title(tr(`Output factors of the ${beamName(X.B)} beam of a Versa HD with IQM as a function of the field width: head scatter in air, phantom scatter and total in water at 10 cm depth, SSD 100 cm`, `Streufaktoren des ${beamName(X.B).replace(" ", "-")}-Strahls eines Versa HD mit IQM in Abhängigkeit von der Feldbreite: Kopfstreuung in Luft, Phantomstreuung und gesamt in Wasser in 10 cm Tiefe, SSD 100 cm`));
+    const D = EXPLAIN.scp[X.B], kerma = id => photonsOf(id).reduce((q, [e, share]) => q + share * e * MAT.water.men[e], 0), n = kerma(X.B), Sc = w => kerma(`${X.B}@${w}`) / n, ws = Array.from({ length: 77 }, (_, i) => 2 + i / 2), sub = (a, b) => `${a}<tspan dy="3" font-size="9">${b}</tspan><tspan dy="-3">\u200b</tspan>`;
     const f = frame({ x0: 60, y0: 10, w: 824, h: 300, x: { a: 0, b: 40, step: 5, minor: 1 }, y: { a: 0.8, b: 1.2, step: 0.1, minor: 0.02 }, xlab: tr("field width w (cm)", "Feldbreite w (cm)"), ylab: tr("relative to 10 × 10 cm²", "relativ zu 10 × 10 cm²") });
     let s = f.s + f.line(D.w.map((w, i) => [w, D.cp[i]]), "#000") + f.line(D.w.map((w, i) => [w, D.p[i]]), XC.scat) + f.line(ws.map(w => [w, Sc(w)]), XC.photo);
     const M = MEASURED[X.B]; if (M) s += M.map(([w, v]) => `<circle cx="${f.x(w)}" cy="${f.y(v)}" r="4" fill="#fff" stroke="#000" stroke-width="1.5"/>`).join("");
@@ -333,9 +354,10 @@ function figScp(host) {
 
 // ---- spectra of the beams ----
 function figBeams(host) {
+  heading(host)(tr("Spectral fluence of the primary photons as a function of the photon energy, for the 6, 10 and 15 MV beams of a Versa HD with IQM, on the central axis below the IQM", "Spektrale Fluenz der Primärphotonen in Abhängigkeit von der Photonenenergie, für die 6-, 10- und 15-MV-Strahlen eines Versa HD mit IQM, auf der Zentralachse unterhalb des IQM"));
   const f = frame({ x0: 60, y0: 10, w: 824, h: 260, x: { a: 0, b: 12, step: 2, minor: 0.5 }, y: { a: 0, b: 1, step: 0.2, minor: 0.1 }, xlab: tr("photon energy E (MeV)", "Photonenenergie E (MeV)"), ylab: tr("Φ<tspan dy='3' font-size='9'>E</tspan><tspan dy='-3'> (max. = 1)</tspan>", "Φ<tspan dy='3' font-size='9'>E</tspan><tspan dy='-3'> (Max. = 1)</tspan>") });
   const col = { "6X": XC.photo, "10X": XC.scat, "15X": XC.pair };
-  host.innerHTML = svg(900, 312, f.s + Object.entries(col).map(([k, c]) => f.line([...BEAMS[k].curve, [BEAMS[k].E0, 0]], c)).join("")
+  canvasHost(host).innerHTML = svg(900, 312, f.s + Object.entries(col).map(([k, c]) => f.line([...BEAMS[k].curve, [BEAMS[k].E0, 0]], c)).join("")
     + legend(f.x(12) - 262, 20, Object.entries(col).map(([k, c]) => [`${BEAMS[k].name}: E₀ = ${fx(BEAMS[k].E0, 1)} MeV, Ē = ${fx(BEAMS[k].mean, 1)} MeV`, "line", c]), 252));
 }
 
