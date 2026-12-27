@@ -81,11 +81,12 @@ function slider(box, { min, max, value, step = "any", label, show }, f) {  // sh
 const calm = () => matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 const SEEN = new Map();  // figures start when they come into view, and animations run only there
 const eye = typeof IntersectionObserver === "function" ? new IntersectionObserver(list => { for (const e of list) SEEN.get(e.target)?.(e.isIntersecting); }, { rootMargin: "100px" }) : null;
-function figure(id, make) {  // make(host) draws the figure and may return a function told whether the figure is visible
+function figure(id, make) {  // make(host, title) draws the figure and may return a function told whether the figure is visible
   const host = $(id); if (!host) return;
+  const head = el("span"); host.append(el("p", { className: "figtitle" }, head, ...(ALG[id] ? [" ", algButton(id)] : []))); const no = [...document.querySelectorAll("figure.fig")].indexOf(host) + 1, title = t => (head.innerHTML = `${tr("Fig.", "Abb.")} ${no}. ${t}`);  // heading: what is plotted, for which set-up, against what
   let run = null, made = false;
-  SEEN.set(host, on => { if (on && !made) { made = true; run = make(host) || null; } run?.(on); });
-  eye ? eye.observe(host) : (make(host));
+  SEEN.set(host, on => { if (on && !made) { made = true; run = make(host, title) || null; } run?.(on); });
+  eye ? eye.observe(host) : (make(host, title));
 }
 // loop(f): f(dt) once per frame while on and visible; returns { on, seen }
 function loop(f) {

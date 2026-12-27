@@ -1,11 +1,16 @@
 // Figures of the chapters. Everything is calculated in the page, except the curves of mc-curves.js.
 const HOT = "#ffb21a";
-const halves = host => { const d = el("div", { className: "two" }), a = el("div"), b = el("div"); d.append(a, b); host.append(d); return [a, b]; };
+const halves = host => {  // two panels side by side; label(text a, text b) writes their titles
+  const d = el("div", { className: "two" }), P = [0, 1].map(() => { const text = el("p", { className: "panelname" }), pic = el("div"); d.append(el("div", {}, text, pic)); return [text, pic]; });
+  host.append(d); return [P[0][1], P[1][1], (...q) => q.forEach((v, i) => (P[i][0].innerHTML = v))];
+};
 const steps10 = (n, more) => { for (let i = 0; i < n; i++) more(); };
 
 // ---- pi from random points ----
-figure("fig-pi", host => {
-  const [left, right] = halves(host), rnd = Random(20), W = 440, H = 400, Q = 372, X0 = 52, Y0 = 8; let n, hits, curve;
+figure("fig-pi", (host, title) => {
+  title(tr("Estimate of π from random points in a square", "Schätzwert für π aus Zufallspunkten in einem Quadrat"));
+  const [left, right, label] = halves(host), rnd = Random(20), W = 440, H = 400, Q = 372, X0 = 52, Y0 = 8; let n, hits, curve;
+  label(tr("Random points, blue inside the quarter circle", "Zufallspunkte, blau innerhalb des Viertelkreises"), tr("Estimate as a function of the number of points N", "Schätzwert in Abhängigkeit von der Zahl der Punkte N"));
   const [c, g] = canvas(left, W, H);
   const clear = () => { n = hits = 0; curve = []; g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.strokeStyle = "#000"; g.lineWidth = 1.4; g.strokeRect(X0, Y0, Q, Q); g.beginPath(); g.arc(X0, Y0 + Q, Q, -Math.PI / 2, 0); g.stroke(); };
   const add = k => {
@@ -30,9 +35,10 @@ figure("fig-pi", host => {
 });
 
 // ---- the same estimate repeated many times: distribution of the results ----
-figure("fig-spread", host => {
+figure("fig-spread", (host, title) => {
   const pic = canvasHost(host), rnd = Random(4), REP = 2000, STEPS = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000]; let N = 100;
   const draw = () => {
+    title(tr(`Distribution of the results of 2000 calculations of π, each with N = ${big(N)} new random points`, `Verteilung der Ergebnisse von 2000 Berechnungen von π mit jeweils N = ${big(N)} neuen Zufallspunkten`));
     const w = Math.max(0.04, 4 / N), a0 = w * (Math.floor(2 / w) - 0.5), b0 = 4.2, bins = new Float64Array(Math.ceil((b0 - a0) / w)); let s = 0, q = 0;  // the results are multiples of 4/N: the bins are centred on them
     for (let r = 0; r < REP; r++) { let h = 0; for (let i = 0; i < N; i++) { const x = rnd(), y = rnd(); if (x * x + y * y < 1) h++; } const v = 4 * h / N; s += v; q += v * v; const k = Math.floor((v - a0) / w + 1e-9); if (k >= 0 && k < bins.length) bins[k]++; }
     const sd = Math.sqrt(q / REP - (s / REP) ** 2), sig = 1.642 / Math.sqrt(N), gauss = v => w * REP * Math.exp(-((v - Math.PI) ** 2) / (2 * sig * sig)) / Math.sqrt(2 * Math.PI) / sig, top = nice(Math.max(...bins, gauss(Math.PI)) * 1.05), st = [10, 20, 50, 100, 200, 500].find(v => top / v <= 6);
@@ -45,9 +51,10 @@ figure("fig-spread", host => {
 });
 
 // ---- error against the number of points: regular grid and random points, by dimension ----
-figure("fig-dim", host => {
+figure("fig-dim", (host, title) => {
   const pic = canvasHost(host); let d = 6;  // f = prod (pi/2) sin(pi x_i), integral 1: midpoint rule (pi/2n) / sin(pi/2n) per dimension, <f^2> = (pi^2/8)^d
   const draw = () => {
+    title(tr(`Relative error of an integral in ${d} ${d > 1 ? "dimensions" : "dimension"}, calculated on a regular grid and with random points, as a function of the number of points N`, `Relativer Fehler eines Integrals in ${d} ${d > 1 ? "Dimensionen" : "Dimension"}, berechnet auf einem regelmäßigen Gitter und mit Zufallspunkten, in Abhängigkeit von der Zahl der Stützstellen N`));
     const f = frame({ x0: 62, y0: 10, w: 820, h: 290, x: { a: 1, b: 1e8, log: true }, y: { a: 1e-5, b: 10, log: true }, xlab: tr("number of points N", "Zahl der Stützstellen N"), ylab: tr("relative error", "relativer Fehler") });
     const pts = []; for (let n = 1; n ** d <= 1e8; n = n < 12 ? n + 1 : Math.ceil(n * 1.2)) { const m = Math.PI / (2 * n); pts.push([n ** d, (m / Math.sin(m)) ** d - 1]); }
     const s = Math.sqrt((Math.PI ** 2 / 8) ** d - 1), ok = q => q.map(([a, b]) => [a, b > 10 || b < 1e-5 ? NaN : b]);
@@ -59,10 +66,12 @@ figure("fig-dim", host => {
 });
 
 // ---- RANDU: triples of successive numbers in the unit cube ----
-figure("fig-randu", host => {
-  const [a, b] = halves(host), N = 6000, W = 440, H = 316; let phi = 0;
+figure("fig-randu", (host, title) => {
+  title(tr("6000 triples of successive random numbers as points in a cube, for two generators", "6000 Tripel aufeinanderfolgender Zufallszahlen als Punkte in einem Würfel, für zwei Generatoren"));
+  const [a, b, label] = halves(host), N = 6000, W = 440, H = 316; let phi = 0;
   const sets = [(() => { let x = 1; const r = () => (x = (x * 65539) % 2147483648) / 2147483648; return r; })(), Random(3)].map(r => Float64Array.from({ length: 3 * N }, () => r() - 0.5));
-  const pics = [a, b].map(h => canvas(h, W, H)[1]), names = ["RANDU", "xoshiro128**"];
+  const pics = [a, b].map(h => canvas(h, W, H)[1]);
+  label("RANDU", "xoshiro128**");
   const draw = () => {
     const f = phi * Math.PI / 180, cx = -Math.sin(f), cy = Math.cos(f), t = 0;
     pics.forEach((g, k) => {
@@ -70,7 +79,6 @@ figure("fig-randu", host => {
       g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.strokeStyle = "#999"; g.lineWidth = 1; g.beginPath();
       const q = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]]; q.forEach(([x, y], i) => { const [u, v] = q[(i + 1) % 4]; for (const z of [-0.5, 0.5]) { g.moveTo(X(x, y), Y(z)); g.lineTo(X(u, v), Y(z)); } g.moveTo(X(x, y), Y(-0.5)); g.lineTo(X(x, y), Y(0.5)); }); g.stroke();
       g.fillStyle = "#000"; for (let i = 0; i < 3 * N; i += 3) g.fillRect(X(P[i], P[i + 1]) - 0.7, Y(P[i + 2]) - 0.7, 1.5, 1.5);
-      g.font = "14px Arial"; g.textAlign = "center"; g.fillText(names[k], W / 2, 24);
     });
   };
   const box = controls(host), end = 56.31, l = loop(dt => { phi += dt * 9; if (phi >= end) { phi = end; l.on = false; p.textContent = tr("rotate", "drehen"); } r.set(phi); draw(); });
@@ -82,22 +90,23 @@ figure("fig-randu", host => {
 
 // ---- inverse transform: free path ----
 const muOf = (m, E) => { const M = TAB.mat[m], q = Math.min(Math.max((Math.log(E) - TAB.L0) / TAB.h, 0), MCD.N - 1e-6), i = q | 0, g = t => t[2 * i] + (q - i) * t[2 * i + 1]; return [g(M.C), g(M.P), g(M.F)]; };
-figure("fig-inverse", host => {
+figure("fig-inverse", (host, title) => {
   const pic = canvasHost(host), rnd = Random(9), B = 40, cases = { w1: ["water", 1], w6: ["water", 6], l6: ["lead", 6] }; let key = "w6", mu, L, st, n, bins, last, t = 1;
   const clear = () => { const c = cases[key]; mu = muOf(...c).reduce((x, y) => x + y); L = nice(4 / mu); st = [0.2, 0.5, 1, 2, 5, 10, 20, 50].find(v => L / v <= 8); n = 0; bins = new Float64Array(B); last = null; };
   const add = k => { for (let i = 0; i < k; i++) { const xi = rnd(), s = -Math.log(xi) / mu; if (k < 100 || (xi > 0.3 && xi < 0.6)) last = [xi, s]; n++; const j = Math.floor(s / L * B); if (j < B) bins[j]++; } t = 0; };
   const draw = () => {
-    const x = { a: 0, b: L, step: st }, f = frame({ x0: 62, y0: 10, w: 820, h: 190, x: { ...x, none: true }, y: { a: 0, b: 1, step: 0.2, minor: 0.1 }, ylab: "ξ" }), S = Array.from({ length: 201 }, (_, i) => i * L / 200);
-    let s = f.s + f.line(S.map(v => [v, Math.exp(-mu * v)]), "#000");
-    const pt = 1.25 * mu, ps = [0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5].find(v => pt / v <= 5), h = frame({ x0: 62, y0: 222, w: 820, h: 130, x, y: { a: 0, b: pt, step: ps }, xlab: tr("free path s (cm)", "freie Weglänge s (cm)"), ylab: tr("frequency (cm⁻¹)", "Häufigkeit (cm⁻¹)") });
+    title(tr(`Free path of ${cases[key][1]} MeV photons in ${matName(cases[key][0])}, sampled with the inverse transform`, `Freie Weglänge von Photonen mit ${cases[key][1]} MeV in ${matName(cases[key][0])}, gezogen mit der Inversionsmethode`));
+    const x = { a: 0, b: L, step: st }, f = frame({ x0: 62, y0: 28, w: 820, h: 190, x: { ...x, none: true }, y: { a: 0, b: 1, step: 0.2, minor: 0.1 }, ylab: "ξ" }), S = Array.from({ length: 201 }, (_, i) => i * L / 200);
+    let s = words(472, 16, tr("Free path s calculated from a random number ξ", "Aus einer Zufallszahl ξ berechnete freie Weglänge s"), "#000", "middle") + words(472, 246, tr("Frequency of the sampled free paths", "Häufigkeit der gezogenen freien Weglängen"), "#000", "middle") + f.s + f.line(S.map(v => [v, Math.exp(-mu * v)]), "#000");
+    const pt = 1.25 * mu, ps = [0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5].find(v => pt / v <= 5), h = frame({ x0: 62, y0: 258, w: 820, h: 130, x, y: { a: 0, b: pt, step: ps }, xlab: tr("free path s (cm)", "freie Weglänge s (cm)"), ylab: tr("frequency (cm⁻¹)", "Häufigkeit (cm⁻¹)") });
     const norm = n ? n * L / B : 1; bins.forEach((v, i) => { if (v) s += `<rect x="${h.x(i * L / B) + 0.5}" y="${h.y(Math.min(v / norm, pt))}" width="${820 / B - 1}" height="${h.y(0) - h.y(Math.min(v / norm, pt))}" fill="${COL.photon}" fill-opacity="0.55"/>`; });
     s += h.s + h.line(S.map(v => [v, mu * Math.exp(-mu * v)]), COL.electron);
     if (last && last[1] < L) {
       const X = f.x(last[1]), Y = f.y(last[0]), a = Math.min(t / 0.45, 1), b = Math.min(Math.max((t - 0.45) / 0.55, 0), 1), y2 = h.y(0);
       s += `<path d="M62 ${Y}H${62 + a * (X - 62)}${b ? `M${X} ${Y}V${Y + b * (y2 - Y)}` : ""}" stroke="${COL.electron}" stroke-width="1.8" fill="none"/><circle cx="${a < 1 ? 62 + a * (X - 62) : X}" cy="${b ? Y + b * (y2 - Y) : Y}" r="4.5" fill="${COL.electron}"/>`;
     }
-    s += legend(636, 20, [["ξ = e<tspan dy='-4' font-size='9'>−μs</tspan><tspan dy='4'>, 1/μ = " + fx(1 / mu, 1) + " cm</tspan>", "line", "#000"], [last ? `ξ = ${fx(last[0], 3)}, s = ${fx(last[1], 1)} cm` : "ξ", "line", COL.electron]], 236) + legend(636, 232, [[`${big(n)} ${n === 1 ? tr("free path", "freie Weglänge") : tr("free paths", "freie Weglängen")}`, "area", `fill="${COL.photon}" fill-opacity="0.55"`], ["μ e<tspan dy='-4' font-size='9'>−μs</tspan>", "line", COL.electron]], 236);
-    pic.innerHTML = svg(900, 396, s);
+    s += legend(636, 38, [["ξ = e<tspan dy='-4' font-size='9'>−μs</tspan><tspan dy='4'>, 1/μ = " + fx(1 / mu, 1) + " cm</tspan>", "line", "#000"], [last ? `ξ = ${fx(last[0], 3)}, s = ${fx(last[1], 1)} cm` : "ξ", "line", COL.electron]], 236) + legend(636, 268, [[`${big(n)} ${n === 1 ? tr("free path", "freie Weglänge") : tr("free paths", "freie Weglängen")}`, "area", `fill="${COL.photon}" fill-opacity="0.55"`], ["μ e<tspan dy='-4' font-size='9'>−μs</tspan>", "line", COL.electron]], 236);
+    pic.innerHTML = svg(900, 432, s);
   };
   const box = controls(host), l = loop(dt => { if (l.fast) { add(Math.max(1, Math.ceil(n * 0.05))); t = 1; if (n > 2e5) { l.on = false; l.fast = false; b.textContent = tr("run", "Start"); } } else { t += dt * 1.1; if (t >= 1) { t = 1; l.on = false; } } draw(); });
   button(box, tr("1 photon", "1 Photon"), () => { add(1); l.fast = false; b.textContent = tr("run", "Start"); if (calm()) { t = 1; draw(); } else l.on = true; });
@@ -110,12 +119,13 @@ figure("fig-inverse", host => {
 });
 
 // ---- rejection: scattering angle after Klein-Nishina ----
-figure("fig-reject", host => {
-  const [left, right] = halves(host), rnd = Random(12), B = 36; let E = 0.5, n, ok, P, bins, tot;
+figure("fig-reject", (host, title) => {
+  const [left, right, label] = halves(host), rnd = Random(12), B = 36; let E = 0.5, n, ok, P, bins, tot;
   const kn = c => { const k = E / MEC, x = 1 / (1 + k * (1 - c)); return x * x * (x + 1 / x - 1 + c * c) / 2; };  // relative to the value at 0 degrees, the maximum
   const clear = () => { n = ok = 0; P = []; bins = new Float64Array(B); tot = 0; for (let i = 0; i < 400; i++) tot += kn(-1 + (i + 0.5) / 200) / 400 * 2; };
   const add = k => { for (let i = 0; i < k; i++) { const c = 2 * rnd() - 1, y = rnd(), a = y < kn(c); n++; if (a) { ok++; bins[Math.min(Math.floor((c + 1) / 2 * B), B - 1)]++; } if (P.length < 3000) P.push([c, y, a]); } draw(); };
   const draw = () => {
+    const en = E < 1 ? `${1000 * E} keV` : `${E} MeV`; title(tr(`Scattering angle of ${en} photons in Compton scattering, sampled from the Klein–Nishina cross section by rejection`, `Streuwinkel von Photonen mit ${en} bei der Compton-Streuung, aus dem Klein-Nishina-Wirkungsquerschnitt mit der Verwerfungsmethode gezogen`)); label(tr(`${big(n)} random ${n === 1 ? "point" : "points"}`, `${big(n)} ${n === 1 ? "Zufallspunkt" : "Zufallspunkte"}`), tr("Distribution of the accepted angles", "Verteilung der angenommenen Winkel"));
     const ax = { a: -1, b: 1, step: 0.5, minor: 0.1 }, C = Array.from({ length: 201 }, (_, i) => -1 + i / 100), xlab = tr("cos θ of the photon", "cos θ des Photons"), y = { a: 0, b: 1, step: 0.2, minor: 0.1 };
     const f = frame({ x0: 56, y0: 10, w: 372, h: 280, x: ax, y, xlab, ylab: "dσ/dΩ (" + tr("max.", "Max.") + " = 1)" });
     left.innerHTML = svg(440, 334, f.s + P.map(([c, q, a]) => `<circle cx="${f.x(c).toFixed(1)}" cy="${f.y(q).toFixed(1)}" r="${n < 400 ? 2.2 : 1.5}" fill="${a ? COL.photon : "#c9c9c9"}"/>`).join("") + f.line(C.map(c => [c, kn(c)]), "#000") + legend(66, 20, [["Klein–Nishina", "line", "#000"], [`${tr("accepted", "angenommen")}: ${n ? fx(100 * ok / n, 0) : 0} %`, "dot", COL.photon], [tr("rejected", "verworfen"), "dot", "#c9c9c9"]], 152));
@@ -129,7 +139,7 @@ figure("fig-reject", host => {
 });
 
 // ---- one photon history step by step, with its random numbers ----
-figure("fig-history", host => {
+figure("fig-history", (host, title) => {
   const top = el("div", { className: "algo" }), code = el("ol"), pic = el("div"), tab = el("table", { className: "small ledger" }); top.append(code, pic); host.append(top, controls(host), el("div", { className: "wide" }, tab));
   const LINES = [tr("Start: energy, position and direction", "Start: Energie, Ort und Richtung"), tr("Free path to the next interaction", "Freie Weglänge bis zur nächsten Wechselwirkung"), tr("If the photon is outside the phantom, the history ends", "Liegt das Photon außerhalb des Phantoms, endet die Historie"), tr("Type of interaction", "Art der Wechselwirkung"), tr("Scattering angle, new energy", "Streuwinkel, neue Energie"), tr("Azimuth, new direction", "Azimut, neue Richtung"), tr("Follow the released electrons", "Freigesetzte Elektronen verfolgen"), tr("If the energy is below the cut-off, absorb the photon; otherwise back to step 2", "Liegt die Energie unter der Abschneideenergie, das Photon absorbieren; sonst zurück zu Schritt 2")];
   code.append(...LINES.map(t => el("li", { textContent: t })));
@@ -166,6 +176,7 @@ const range = [["c", 0, P[0]], ["p", P[0], P[1]], ["f", P[1], 1]].filter(([, a, 
     return true;
   };
   const draw = () => {
+    title(tr(`History of one ${MeV(E0)} photon and the electrons it releases, in ${size()} cm ${matName(m)}`, `Historie eines Photons mit ${MeV(E0)} und der von ihm freigesetzten Elektronen, in ${size()} cm ${matName(m)}`));
     [...code.children].forEach((l, i) => l.classList.toggle("at", i === s.at));
     const L = size(), W = 480, H = 330, k = 390 / L, Y = x => 14 + 150 + x * k; let g = `<rect x="60" y="14" width="390" height="300" fill="${paint(tint(m))}" stroke="#000" stroke-width="1.4"/>`;
     g = `<clipPath id="hc"><rect x="20" y="4" width="460" height="322"/></clipPath>` + g; const Xs = z => 60 + z * k;
@@ -192,10 +203,12 @@ const range = [["c", 0, P[0]], ["p", P[0], P[1]], ["f", P[1], 1]].filter(([, a, 
 });
 
 // ---- condensed history: tracks of the same electrons in steps of different length ----
-figure("fig-condensed", host => {
-  const [left, right] = halves(host), T0 = 5, D = MCC.step; let mode = "single", f = 0.2, seed = 1, ev = 0, what = "z";
+figure("fig-condensed", (host, title) => {
+  const [left, right, label] = halves(host), T0 = 5, D = MCC.step; let mode = "single", f = 0.2, seed = 1, ev = 0, what = "z";
   const R = 2.55, x = { a: -0.5, b: 3, step: 0.5, minor: 0.1 }, y = { a: -1.6, b: 1.6, step: 0.5, minor: 0.1 };
   const draw = () => {
+    const how = mode === "single" ? tr("simulated collision by collision", "Stoß für Stoß simuliert") : tr(`simulated in steps of ${fx(100 * f, 0)} % energy loss`, `simuliert in Schritten von ${fx(100 * f, 0)} % Energieverlust`), size = what === "z" ? tr("Mean depth", "Mittlere Tiefe") : tr("Lateral displacement", "Laterale Versetzung");
+    title(tr("Electrons of 5 MeV in water, followed until they stop, for different step algorithms", "Elektronen mit 5 MeV in Wasser, bis zum Ende ihrer Bahn verfolgt, für verschiedene Schrittalgorithmen")); label(tr(`Tracks of 12 electrons, ${how}`, `Bahnen von 12 Elektronen, ${how}`), tr(`${size} at the end of the track as a function of the energy loss per step`, `${size} am Ende der Bahn in Abhängigkeit vom Energieverlust pro Schritt`));
     const rnd = Random(seed), F = frame({ x0: 52, y0: 10, w: 378, h: 346, x, y, xlab: tr("depth (cm)", "Tiefe (cm)"), ylab: tr("lateral (cm)", "lateral (cm)") }); let g = "", n = 0;
     for (let i = 0; i < 12; i++) { const e = electronToy("water", T0, rnd, { mode, f, sparse: 150 }); n += e.n; g += `<path d="M${e.way.map(p => `${F.x(p[1]).toFixed(1)} ${F.y(p[2]).toFixed(1)}`).join("L")}" fill="none" stroke="${COL.electron}" stroke-width="1.3" stroke-linejoin="round"/>`; if (mode !== "single") g += e.way.slice(1, -1).map(p => `<circle cx="${F.x(p[1]).toFixed(1)}" cy="${F.y(p[2]).toFixed(1)}" r="1.7"/>`).join(""); }
     ev = n / 12;
@@ -212,12 +225,13 @@ figure("fig-condensed", host => {
 });
 
 // ---- noise in a plan: dose in the target, dose-volume histogram and maximum ----
-figure("fig-dvh", host => {
-  const [left, right] = halves(host), NX = 60, NY = 50, NZ = 20, M = NX * NY * NZ, plan = new Float64Array(M), noise = new Float64Array(M), rnd = Random(8); let sg = 2;
+figure("fig-dvh", (host, title) => {
+  const [left, right, label] = halves(host), NX = 60, NY = 50, NZ = 20, M = NX * NY * NZ, plan = new Float64Array(M), noise = new Float64Array(M), rnd = Random(8); let sg = 2;
   for (let k = 0, i = 0; k < NZ; k++) for (let j = 0; j < NY; j++) for (let l = 0; l < NX; l++, i++) { plan[i] = 60 * (1 + 0.012 * Math.sin(0.11 * l + 0.6) * Math.cos(0.09 * j + 0.1 * k)); noise[i] = Math.sqrt(-2 * Math.log(rnd())) * Math.cos(2 * Math.PI * rnd()); }
   const [c, g] = canvas(left, 440, 360);
   const dvh = a => { const s = Float64Array.from(a).sort(); return { s, at: v => s[Math.max(Math.min(Math.round(M * (1 - v / 100)), M - 1), 0)] }; }, A = dvh(plan);
   const draw = () => {
+    title(tr(`Dose in a target volume of 60 000 voxels, planned with 60 Gy, with a statistical uncertainty of ${fx(sg, 1)} % per voxel`, `Dosis in einem Zielvolumen aus 60 000 Voxeln, geplant mit 60 Gy, bei einer statistischen Unsicherheit von ${fx(sg, 1)} % pro Voxel`)); label(tr("Dose in one slice", "Dosis in einer Schicht"), tr("Dose–volume histogram", "Dosis-Volumen-Histogramm"));
     const D = plan.map((v, i) => v * (1 + sg / 100 * noise[i])), B = dvh(D), q = 370 / NX, lo = 54, hi = 66;
     g.fillStyle = "#fff"; g.fillRect(0, 0, 440, 360);
     for (let j = 0; j < NY; j++) for (let l = 0; l < NX; l++) { g.fillStyle = paint(LUT[Math.max(0, Math.min(255, Math.round((D[(NZ >> 1) * NX * NY + j * NX + l] - lo) / (hi - lo) * 255)))]); g.fillRect(52 + l * q, 10 + j * q, q + 0.4, q + 0.4); }
@@ -264,21 +278,24 @@ function wallPhoton(kind, d, rnd, rec) {  // sum of the weights that leave throu
   }
   return out;
 }
-figure("fig-vrt", host => {
-  const pic = canvasHost(host), KIND = [["analog", tr("analogue", "analog"), "#000"], ["split", tr("splitting and roulette", "Splitting und Roulette"), COL.photon], ["exp", tr("exponential transform", "Exponentialtransformation"), COL.electron]]; let d = 8, R;
-  const clear = () => { R = KIND.map(([k], i) => ({ k, rnd: Random(30, i), n: 0, s: 0, q: 0, t: 0, c: [], rec: [] })); for (const r of R) for (let i = 0; i < (r.k === "analog" ? 40 : r.k === "exp" ? 40 : 8); i++) wallPhoton(r.k, d, r.rnd, r.rec); };
+figure("fig-vrt", (host, title) => {
+  const pic = canvasHost(host), KIND = [["analog", tr("analogue", "analog"), "#000"], ["split", tr("splitting and roulette", "Splitting und Roulette"), COL.photon], ["exp", tr("exponential transform", "Exponentialtransformation"), COL.electron]], SHOWN = { analog: 40, split: 8, exp: 40 }; let d = 8, R;  // SHOWN: histories drawn
+  const clear = () => { R = KIND.map(([k], i) => ({ k, rnd: Random(30, i), n: 0, s: 0, q: 0, t: 0, c: [], rec: [] })); for (const r of R) for (let i = 0; i < SHOWN[r.k]; i++) wallPhoton(r.k, d, r.rnd, r.rec); };
   const est = r => { const m = r.s / r.n, v = Math.sqrt(Math.max(r.q / r.n - m * m, 0) / r.n); return [m, v / m]; };
   const work = () => { for (const r of R) { const t0 = performance.now(); let t; do { for (let i = 0; i < 20; i++) { const w = wallPhoton(r.k, d, r.rnd); r.n++; r.s += w; r.q += w * w; } t = performance.now(); } while (t - t0 < 5); r.t += (t - t0) / 1000; const [, e] = est(r); if (r.s && (!r.c.length || r.t > r.c.at(-1)[0] * 1.12)) r.c.push([r.t, 100 * e]); } };
   const draw = () => {
-    let s = ""; const w = 262, h = 118;
+    title(tr(`Transmission of cobalt-60 photons (1.25 MeV) through ${d} cm of lead, calculated with three algorithms`, `Transmission von Cobalt-60-Photonen (1,25 MeV) durch ${d} cm Blei, berechnet mit drei Algorithmen`));
+    const Y = 40, h = 150, k = h / d, lead = (x, w) => `<rect x="${x}" y="${Y}" width="${w}" height="${h}" fill="${paint(tint("lead"))}" stroke="#000" stroke-width="1.2"/>`;  // beam from above
+    let s = "";
     R.forEach((r, i) => {
-      const X = 32 + i * 296, k = Math.min(w / d, h / 6); s += `<g><clipPath id="vc${i}"><rect x="${X}" y="24" width="${w}" height="${h}"/></clipPath><rect x="${X}" y="24" width="${w}" height="${h}" fill="${paint(tint("lead"))}"/><g clip-path="url(#vc${i})"><path d="${r.rec.map(([a, b, c, e]) => `M${(X + b * w / d).toFixed(1)} ${(24 + h / 2 + a * w / d).toFixed(1)}L${(X + e * w / d).toFixed(1)} ${(24 + h / 2 + c * w / d).toFixed(1)}`).join("")}" stroke="${KIND[i][2]}" stroke-width="0.8" fill="none"/></g><rect x="${X}" y="24" width="${w}" height="${h}" fill="none" stroke="#000" stroke-width="1.2"/>${words(X + w / 2, 16, KIND[i][1], "#000", "middle")}</g>`;
+      const w = 262, X = 62 + i * 279, at = (x, z) => `${(X + w / 2 + x * k).toFixed(1)} ${(Y + z * k).toFixed(1)}`;
+      s += `<clipPath id="vc${i}"><rect x="${X}" y="${Y}" width="${w}" height="${h}"/></clipPath>${lead(X, w)}<path clip-path="url(#vc${i})" d="${r.rec.map(([a, b, c, e]) => `M${at(a, b)}L${at(c, e)}`).join("")}" stroke="${KIND[i][2]}" stroke-width="0.8" fill="none"/>${words(X + w / 2, 16, KIND[i][1], "#000", "middle")}${words(X + w / 2, 31, `${SHOWN[r.k]} ${tr("histories", "Historien")}`, "#000", "middle")}`;
     });
-    const tmax = 100, f = frame({ x0: 62, y0: 162, w: 820, h: 236, x: { a: 0.01, b: tmax, log: true }, y: { a: 0.1, b: 100, log: true }, xlab: tr("computing time (s)", "Rechenzeit (s)"), ylab: tr("uncertainty (%)", "Unsicherheit (%)") });
-    s += f.s + R.map((r, i) => f.line(r.c.map(([a, b]) => [a, a < 0.01 || b > 100 || b < 0.1 ? NaN : b]), KIND[i][2])).join("") + legend(690, 172, KIND.map(([, n, c]) => [n, "line", c]), 182);
-    pic.innerHTML = svg(900, 442, s);
+    const tmax = 100, f = frame({ x0: 62, y0: 234, w: 820, h: 236, x: { a: 0.01, b: tmax, log: true }, y: { a: 0.1, b: 100, log: true }, xlab: tr("computing time (s)", "Rechenzeit (s)"), ylab: tr("uncertainty of the transmission (%)", "Unsicherheit der Transmission (%)") });
+    s += words(472, 223, tr("Uncertainty of the transmission as a function of the computing time", "Unsicherheit der Transmission in Abhängigkeit von der Rechenzeit"), "#000", "middle") + f.s + R.map((r, i) => f.line(r.c.map(([a, b]) => [a, a < 0.01 || b > 100 || b < 0.1 ? NaN : b]), KIND[i][2])).join("") + legend(690, 244, KIND.map(([, n, c]) => [n, "line", c]), 182);
+    pic.innerHTML = svg(900, 514, s);
     const F = R.map(r => { if (!r.s) return null; const [m, e] = est(r); return { m, e, f: 1 / (e * e * r.t) }; }), a = F[0];
-    out.innerHTML = `<table class="small"><tr><th></th><th class="c">${tr("histories", "Historien")}</th><th class="c">${tr("transmitted photons per incident photon", "transmittierte Photonen pro einfallendem Photon")}</th><th class="c">${tr("efficiency", "Effizienz")} ε</th></tr>` + R.map((r, i) => { const q = F[i], p = q ? Math.floor(Math.log10(q.m)) : 0; return `<tr><td>${KIND[i][1]}</td><td class="c">${big(r.n)}</td><td class="c">${q ? `(${fx(q.m / 10 ** p, 3)} ± ${fx(q.m * q.e / 10 ** p, 3)}) × 10<sup>${String(p).replace("-", "−")}</sup>` : "0"}</td><td class="c">${q && a && a.e < 0.3 ? (i ? `${fx(q.f / a.f, q.f / a.f < 10 ? 1 : 0)} ×` : "1") : "–"}</td></tr>`; }).join("") + "</table>";
+    out.innerHTML = `<table class="small"><tr><th></th><th class="c">${tr("histories", "Historien")}</th><th class="c">${tr("transmission", "Transmission")}</th><th class="c">${tr("efficiency", "Effizienz")} ε</th></tr>` + R.map((r, i) => { const q = F[i], p = q ? Math.floor(Math.log10(q.m)) : 0; return `<tr><td>${KIND[i][1]}</td><td class="c">${big(r.n)}</td><td class="c">${q ? `(${fx(q.m / 10 ** p, 3)} ± ${fx(q.m * q.e / 10 ** p, 3)}) × 10<sup>${String(p).replace("-", "−")}</sup>` : "0"}</td><td class="c">${q && a && a.e < 0.3 ? (i ? `${fx(q.f / a.f, q.f / a.f < 10 ? 1 : 0)} ×` : "1") : "–"}</td></tr>`; }).join("") + "</table>";
   };
   let f = 0; const box = controls(host), out = el("div", { className: "wide" }), l = loop(() => { work(); if (f++ % 6 === 0) draw(); if (R[0].t > 30) { l.on = false; b.textContent = tr("run", "Start"); } });
   const b = button(box, tr("run", "Start"), () => { if (R[0].t > 30) clear(); l.on = !l.on; b.textContent = l.on ? tr("pause", "Pause") : tr("run", "Start"); });
@@ -288,9 +305,10 @@ figure("fig-vrt", host => {
 });
 
 // ---- dose in lung: Monte Carlo and scaling with the density ----
-figure("fig-lung", host => {
+figure("fig-lung", (host, title) => {
   const pic = canvasHost(host), LY = [["water", 5], ["lung", 10], ["water", 5]]; let w = 3;
   const draw = () => {
+    title(tr(`Dose on the central axis as a function of depth, for a 15 MV photon beam, ${w} × ${w} cm², in ${layerText(LY)}, calculated with Monte Carlo and by scaling the depth with the density`, `Dosis auf der Zentralachse in Abhängigkeit von der Tiefe, für einen 15-MV-Photonenstrahl, ${w} × ${w} cm², in ${layerText(LY)}, berechnet mit Monte Carlo und durch Skalierung der Tiefe mit der Dichte`));
     const { mc, water } = MCC.lung[w], dz = MCC.dz, top = Math.max(...mc, ...water), at = z => { const q = Math.min(Math.max(z / dz - 0.5, 0), water.length - 1.001), i = q | 0; return water[i] + (q - i) * (water[i + 1] - water[i]); }, eff = z => (z < 5 ? z : z < 15 ? 5 + 0.26 * (z - 5) : 7.6 + z - 15);
     const depth = { a: 0, b: 20, step: 5, minor: 1 }, k = 820 / 20, back = `<rect x="62" y="10" width="${5 * k}" height="270" fill="${paint(tint("water"))}" fill-opacity="0.6"/><rect x="${62 + 5 * k}" y="10" width="${10 * k}" height="270" fill="${paint(tint("lung"))}" fill-opacity="0.6"/><rect x="${62 + 15 * k}" y="10" width="${5 * k}" height="270" fill="${paint(tint("water"))}" fill-opacity="0.6"/>`;
     const f = frame({ x0: 62, y0: 10, w: 820, h: 270, x: depth, y: { a: 0, b: 110, step: 20, minor: 10 }, xlab: tr("depth (cm)", "Tiefe (cm)"), ylab: tr("dose (% of the maximum)", "Dosis (% des Maximums)"), back }), Z = mc.map((_, i) => (i + 0.5) * dz);
@@ -300,26 +318,29 @@ figure("fig-lung", host => {
 });
 
 // ---- solver of the lead page against Monte Carlo (mc-solver.js) ----
-figure("fig-solver", host => {
+figure("fig-solver", (host, title) => {
   const pic = canvasHost(host); let set = "water", E = "6X";
   const draw = () => {
     const { bin } = MCS[set], { z, d, sol, mc, s } = MCS[set][E], L = bin.at(-1), k = 820 / L, LY = set === "lead" ? [["water", 10], ["lead", 3], ["water", 5]] : [["water", 20]];
+    title(tr(`Depth dose on the central axis of a ${parseInt(E)} MV photon beam, 10 × 10 cm², in ${layerText(LY)}, calculated with the solver and with Monte Carlo`, `Tiefendosis auf der Zentralachse eines ${parseInt(E)}-MV-Photonenstrahls, 10 × 10 cm², in ${layerText(LY)}, berechnet mit dem Löser und mit Monte Carlo`));
     const back = (y, h) => { let q = 0; return LY.map(([m, t]) => { const r = `<rect x="${62 + q * k}" y="${y}" width="${t * k}" height="${h}" fill="${paint(tint(m))}" fill-opacity="0.6"/>`; q += t; return r; }).join(""); };
     const x = { a: 0, b: L, step: 5, minor: 1 }, mid = i => (bin[i] + bin[i + 1]) / 2, top = 2 * Math.ceil(Math.max(...d, ...mc) * 0.54);
-    const f = frame({ x0: 62, y0: 10, w: 820, h: 230, x: { ...x, none: true }, y: { a: 0, b: top, step: 2, minor: 1 }, ylab: "D/Φ (pGy cm²)", back: back(10, 230) });
-    const g = frame({ x0: 62, y0: 262, w: 820, h: 130, x, y: { a: -10, b: 10, step: 5, minor: 1 }, xlab: tr("depth (cm)", "Tiefe (cm)"), ylab: tr("difference (%)", "Abweichung (%)"), back: back(262, 130) });
+    const f = frame({ x0: 62, y0: 28, w: 820, h: 230, x: { ...x, none: true }, y: { a: 0, b: top, step: 2, minor: 1 }, ylab: "D/Φ (pGy cm²)", back: back(28, 230) });
+    const g = frame({ x0: 62, y0: 298, w: 820, h: 130, x, y: { a: -10, b: 10, step: 5, minor: 1 }, xlab: tr("depth (cm)", "Tiefe (cm)"), ylab: tr("difference (%)", "Abweichung (%)"), back: back(298, 130) });
     const dots = (h, v, e) => mc.map((_, i) => { const X = h.x(mid(i)).toFixed(1), c = q => h.y(Math.min(Math.max(q, h === g ? -10 : 0), h === g ? 10 : top)).toFixed(1); return `<path d="M${X} ${c(v(i) - e(i))}V${c(v(i) + e(i))}" stroke="#000"/>` + (h === g && Math.abs(v(i)) > 10 ? "" : `<circle cx="${X}" cy="${c(v(i))}" r="2.6"/>`); }).join("");
-    pic.innerHTML = svg(900, 436, f.s + f.line(z.map((v, i) => [v, d[i]]), COL.electron) + dots(f, i => mc[i], i => mc[i] * s[i] / 100) + g.s + `<path d="M62 ${g.y(0)}H882" stroke="${COL.electron}" stroke-width="2"/>` + dots(g, i => 100 * (sol[i] / mc[i] - 1), i => s[i])
-      + legend(640, 20, [[tr("solver", "Löser"), "line", COL.electron], [tr("Monte Carlo ± 1 standard deviation", "Monte Carlo ± 1 Standardabw."), "dot", "#000"]], 232) + words(72, 280, tr("solver relative to Monte Carlo", "Löser gegenüber Monte Carlo")));
+    pic.innerHTML = svg(900, 472, words(472, 16, tr("Dose per photon fluence", "Dosis pro Photonenfluenz"), "#000", "middle") + words(472, 286, tr("Difference of the solver from Monte Carlo", "Abweichung des Lösers von Monte Carlo"), "#000", "middle") + f.s + f.line(z.map((v, i) => [v, d[i]]), COL.electron) + dots(f, i => mc[i], i => mc[i] * s[i] / 100) + g.s + `<path d="M62 ${g.y(0)}H882" stroke="${COL.electron}" stroke-width="2"/>` + dots(g, i => 100 * (sol[i] / mc[i] - 1), i => s[i])
+      + legend(640, 38, [[tr("solver", "Löser"), "line", COL.electron], [tr("Monte Carlo ± 1 standard deviation", "Monte Carlo ± 1 Standardabw."), "dot", "#000"]], 232));
   };
   const c = controls(host); choice(c, "solverset", [["water", tr("20 cm water", "20 cm Wasser")], ["lead", tr("10 cm water, 3 cm lead, 5 cm water", "10 cm Wasser, 3 cm Blei, 5 cm Wasser")]], set, v => { set = v; draw(); });
   choice(c, "solverbeam", [["6X", "6 MV"], ["10X", "10 MV"], ["15X", "15 MV"]], E, v => { E = v; draw(); }); draw();
 });
 
 // ---- the solver at work: from the highest electron energy downwards ----
-figure("fig-sweep", host => {
+figure("fig-sweep", (host, title) => {
   const pic = canvasHost(host), { edges, T, e, d } = SST, LY = [["water", 10], ["lead", 3], ["water", 5]], last = T.length - 1; let at = 7;
   const draw = () => {
+    const down = T[at] === 0 ? tr("at the end of the calculation", "am Ende der Rechnung") : tr(`after the electrons have been followed down to ${T[at] < 0.1 ? fx(1000 * T[at], 0) + " keV" : fx(T[at], T[at] < 1 ? 2 : 1) + " MeV"}`, `nachdem die Elektronen bis ${T[at] < 0.1 ? fx(1000 * T[at], 0) + " keV" : fx(T[at], T[at] < 1 ? 2 : 1) + " MeV"} verfolgt sind`);
+    title(tr(`Energy carried and deposited by the electrons as a function of depth, for the primary photons of a 15 MV beam in ${layerText(LY)}, ${down}`, `Von den Elektronen getragene und deponierte Energie in Abhängigkeit von der Tiefe, für die primären Photonen eines 15-MV-Strahls in ${layerText(LY)}, ${down}`));
     const k = 820 / 18; let q = 0, back = "";
     for (const [m, t] of LY) { back += `<rect x="${62 + q * k}" y="10" width="${t * k}" height="370" fill="${paint(tint(m))}" fill-opacity="0.6"/>`; q += t; }
     back += `<path d="${edges.map(z => `M${(62 + z * k).toFixed(2)} 10V380`).join("")}" stroke="#000" stroke-opacity="0.13" stroke-width="0.6"/>`;
@@ -354,10 +375,11 @@ function slabRandom(N, bins, rnd) {
   for (let i = 0; i < N; i++) { let z = 0, w = 1; for (;;) { z -= Math.log(rnd()) * w; if (z < 0 || z >= L) break; if (rnd() > c) { D[z / L * bins | 0]++; break; } w = 2 * rnd() - 1; } }
   return Array.from(D, v => v / N * bins / L);
 }
-figure("fig-grid", host => {
+figure("fig-grid", (host, title) => {
   const pic = canvasHost(host), rnd = Random(40), BIN = 20, exact = slabGrid(1000, 32), per = 1000 / BIN, ref = Array.from({ length: BIN }, (_, i) => exact.slice(i * per, (i + 1) * per).reduce((a, b) => a + b) / per); let N = 1e4, nz = 20, nmu = 2, mc;
   const run = () => { const t0 = performance.now(); mc = slabRandom(N, BIN, rnd); mc.t = performance.now() - t0; };
   const draw = () => {
+    title(tr(`Absorbed photons as a function of depth in a layer of 5 mean free paths, calculated with ${big(N)} random histories and on a grid of ${nz} cells and ${nmu} directions`, `Absorbierte Photonen in Abhängigkeit von der Tiefe in einer Schicht von 5 mittleren freien Weglängen, berechnet mit ${big(N)} zufälligen Historien und auf einem Gitter mit ${nz} Zellen und ${nmu} Richtungen`));
     const G = slabGrid(nz, nmu), f = frame({ x0: 62, y0: 10, w: 820, h: 280, x: { a: 0, b: 5, step: 1, minor: 0.2 }, y: { a: 0, b: 0.4, step: 0.1, minor: 0.02 }, xlab: tr("depth (mean free paths)", "Tiefe (mittlere freie Weglängen)"), ylab: tr("absorbed per mean free path", "absorbiert pro freie Weglänge") }), rms = (a, b) => Math.sqrt(a.reduce((s, v, i) => s + (v / b[i] - 1) ** 2, 0) / a.length);
     const inBins = Array.from({ length: BIN }, (_, i) => G.slice(i * nz / BIN, (i + 1) * nz / BIN).reduce((a, b) => a + b) * BIN / nz), eg = rms(inBins, ref), er = rms(mc, ref);
     let st = ""; G.forEach((v, i) => { st += `${i ? "L" : "M"}${f.x(i * 5 / nz).toFixed(1)} ${f.y(v).toFixed(1)}L${f.x((i + 1) * 5 / nz).toFixed(1)} ${f.y(v).toFixed(1)}`; });
@@ -371,7 +393,8 @@ figure("fig-grid", host => {
 });
 
 // ---- versions of the codes over time ----
-figure("fig-codes", host => {
+figure("fig-codes", (host, title) => {
+  title(tr("Release years of important versions of Monte Carlo codes, 1960 to 2030", "Erscheinungsjahre wichtiger Versionen von Monte-Carlo-Codes, 1960 bis 2030"));
   const ROWS = [["EGS", [[1978, "EGS3"], [1985, "EGS4"], [2000, "EGSnrc"], [2026, "v2026"]]], ["PENELOPE", [[1996, "1996"], [2001, "2001"], [2018, "2018"], [2023, "2023"]]], ["Geant", [[1974, "GEANT"], [1998, "Geant4"], [2026, "11.5"]]], [tr("based on Geant4", "auf Geant4-Basis"), [[2004, "GATE"], [2012, "TOPAS"]]], ["MCNP", [[1965, "MCN"], [1977, "MCNP"], [1990, "4"], [2003, "5"], [2013, "6"], [2023, "6.3"]]], ["FLUKA", [[1970, "FLUKA"], [1989, tr("new version", "Neufassung")], [2019, tr("CERN / INFN", "CERN / INFN")]]], [tr("planning codes", "Planungscodes"), [[1999, "XVMC"], [2000, "DPM", 1], [2010, "gDPM"], [2011, "GPUMCD", 1]]]];
   const x0 = 126, w = 754, h = 44, px = y => x0 + w * (y - 1960) / 70, H = ROWS.length * h + 10; let s = "";
   for (let y = 1960; y <= 2030; y += 5) s += `<path d="M${px(y)} 10V${10 + H}" stroke="#000" stroke-opacity="${y % 10 ? 0.1 : 0.28}" stroke-width="0.8"/><path d="M${px(y)} 10v${y % 10 ? 4 : 7}M${px(y)} ${10 + H}v${y % 10 ? -4 : -7}" stroke="#000"/>` + (y % 10 ? "" : words(px(y), 28 + H, y, "#000", "middle"));
@@ -380,14 +403,14 @@ figure("fig-codes", host => {
     s += one ? `<path d="M${px(v[0][0])} ${y}H${px(v.at(-1)[0])}" stroke="${COL.photon}" stroke-width="2"/>` : "";
     for (const [t, l, low] of v) s += `<circle cx="${px(t)}" cy="${y}" r="4" fill="${COL.photon}"/>` + words(px(t), low ? y + 15 : y - 9, l, "#000", "middle");
   });
-  host.innerHTML = svg(900, H + 42, `<rect x="${x0}" y="10" width="${w}" height="${H}" fill="none" stroke="#000" stroke-width="1.4"/>` + s);
+  canvasHost(host).innerHTML = svg(900, H + 42, `<rect x="${x0}" y="10" width="${w}" height="${H}" fill="none" stroke="#000" stroke-width="1.4"/>` + s);
 });
 
 // ---- text: details, pop-ups, contents ----
 document.querySelectorAll("p.vm a").forEach(a => a.addEventListener("click", e => { e.preventDefault(); const m = a.parentElement.nextElementSibling; m.hidden = !m.hidden; }));
-for (const [link, pop] of [["aboutlink", "aboutpop"], ["srclink", "srcpop"]]) {
+for (const [link, pop] of [["aboutlink", "aboutpop"], ["srclink", "srcpop"], [null, "algpop"]]) {
   const d = $(pop), out = e => { const b = d.getBoundingClientRect(); return e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom; }; let down = false;
-  $(link).addEventListener("click", e => { e.preventDefault(); d.showModal(); });
+  if (link) $(link).addEventListener("click", e => { e.preventDefault(); d.showModal(); });
   d.querySelector(".close").addEventListener("click", () => d.close());
   d.addEventListener("pointerdown", e => (down = e.target === d && out(e))); d.addEventListener("click", e => { if (down && e.target === d && out(e)) d.close(); down = false; });
 }

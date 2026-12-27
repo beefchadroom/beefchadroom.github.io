@@ -41,12 +41,13 @@
     <div class="bar" id="bar"><canvas id="dose"></canvas><canvas id="tracks"></canvas><div class="ball" id="ball"></div></div>
     <div class="side right"><div class="vline" style="height:100%"></div><input id="pw" type="text" inputmode="decimal" aria-label="Breite des Phantoms"> cm</div>
   </div>
+  <p class="figtitle" id="ddhead"><span id="ddtitle"></span></p>
   <div class="below" id="ddgraph"></div>
 </section>
 
 <aside class="panel">
   <fieldset><legend>Strahl</legend><div id="energies"></div></fieldset>
-  <fieldset class="params"><legend><a href="#parameters">Parameter</a></legend>
+  <fieldset class="params" id="settings"><legend><a href="#parameters">Parameter</a></legend>
     <label>Historien <select data-s="n"><option value="100000">10⁵</option><option value="1000000">10⁶</option><option value="5000000">5 × 10⁶</option><option value="20000000">2 × 10⁷</option><option value="100000000">10⁸</option></select></label>
     <label>Voxelgröße <select data-s="dz"><option value="0.1">1 mm</option><option value="0.2">2 mm</option><option value="0.5">5 mm</option></select></label>
     <label>Abschneideenergie e⁻ <select data-s="ecut"><option value="0.02">20 keV</option><option value="0.05">50 keV</option><option value="0.2">200 keV</option><option value="0.5">500 keV</option><option value="1">1 MeV</option></select></label>
@@ -59,7 +60,7 @@
     <a href="#" data-text="ex-water" data-example='{"mats":["water","water","water"]}'>Wasser</a><a href="#" data-text="ex-lung" data-ref="3" data-example='{"w":3,"h":12,"E":"15X"}'>Lunge</a><a href="#" data-text="ex-bone" data-ref="10" data-example='{"d":[5,3,12],"mats":["water","bone","water"]}'>Knochen</a><a href="#" data-text="ex-lead" data-ref="10" data-example='{"d":[10,3,5],"mats":["water","lead","water"],"E":"15X","n":1000000,"P":13}'>Blei</a><a href="#" data-text="ex-gap" data-ref="3" data-example='{"d":[5,5,10],"mats":["water","vacuum","water"],"w":3,"h":12,"E":"15X","P":10.1}'>Spalt (Vakuum)</a><a href="#" data-text="ex-kerma" data-ref="10" data-example='{"mats":["water","water","water"],"E":"15X","electrons":false,"P":0.1}'>ohne Elektronentransport</a>
     <div id="example"></div>
   </fieldset>
-  <fieldset class="conv"><legend><a href="#uncertainty">Unsicherheit im Punkt</a></legend><svg id="conv" viewBox="0 0 420 300" font-family="Arial, Helvetica, sans-serif" font-size="12"></svg></fieldset>
+  <fieldset class="conv"><legend><a href="#uncertainty">Unsicherheit im Punkt</a></legend><p class="figtitle" id="convhead"><span id="convtitle"></span></p><svg id="conv" viewBox="0 0 420 300" font-family="Arial, Helvetica, sans-serif" font-size="12"></svg></fieldset>
 </aside>
 <template id="ex-water"><p>Nur Wasser, 6 MV, 10 × 10 cm². Vergleich für die anderen Beispiele.</p><p><b>Ergebnis:</b> Die Dosis steigt auf den ersten 1,5 cm an und fällt danach ab.</p><p><b>Grund:</b> Die Sekundärelektronen bewegen sich vorwärts und geben ihre Energie tiefer ab, als sie freigesetzt werden. Hinter dem Maximum folgt die Dosis der abnehmenden Photonenfluenz.</p></template>
 <template id="ex-lung"><p>10 cm Lunge zwischen Wasser, 15 MV, 3 × 3 cm².</p><p><b>Ergebnis:</b> In der Lunge bis zu 20 % weniger Dosis als in Wasser, dahinter mehr als 20 % mehr.</p><p><b>Grund:</b> Bei einem Viertel der Dichte kommen Elektronen fast viermal so weit und verlassen das schmale Feld seitlich. Von außen kommen keine Elektronen als Ersatz. Hinter der Lunge ist die Photonenfluenz höher, weil Lunge weniger schwächt als Wasser. In einem Feld von 10 × 10 cm² verschwindet der Verlust in der Lunge fast.</p></template>
@@ -95,7 +96,6 @@
 </div>
 <div class="graph"><div>
 <figure class="fig" id="fig-pi"></figure>
-<p class="cap">Links: Zufallspunkte, blau innerhalb des Viertelkreises. Rechts: der Schätzwert in Abhängigkeit von der Zahl der Punkte.</p>
 </div></div>
 <div class="after">
 <h3>Der Fehler fällt mit <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><msqrt><mi>N</mi></msqrt></mrow><annotation encoding="application/x-tex">1/\sqrt N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1.1767em;vertical-align:-0.25em;"></span><span class="mord">1/</span><span class="mord sqrt"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.9267em;"><span class="svg-align" style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.109em;padding-left:0.833em;">N</span></span><span style="top:-2.8867em;"><span class="pstrut" style="height:3em;"></span><span class="hide-tail" style="min-width:0.853em;height:1.08em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="1.08em" viewBox="0 0 400000 1080" preserveAspectRatio="xMinYMin slice"><path d="M95,702
@@ -139,7 +139,6 @@ M834 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">�
 <div class="more" hidden>
 <p>Die Verteilung der Ergebnisse wird sichtbar, wenn man die Rechnung oft wiederholt:</p>
 <figure class="fig" id="fig-spread"></figure>
-<p class="cap">Die Berechnung von π, 2000-mal mit anderen Zufallszahlen wiederholt.</p>
 </div>
 </div>
 </div>
@@ -173,7 +172,7 @@ M834 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">�
 </div>
 <div class="graph"><div>
 <figure class="fig" id="fig-randu"></figure>
-<p class="cap">6000 Punkte aus je drei aufeinanderfolgenden Zahlen. Links RANDU, rechts der Generator dieser Seite. Bei 56° blickt man genau entlang der Ebenen.</p>
+<p class="cap">Diese Seite verwendet xoshiro128**. Bei 56° sind die Ebenen von RANDU von der Kante zu sehen.</p>
 </div></div>
 <div class="after">
 <p>Alle linearen Kongruenzgeneratoren erzeugen solche Ebenen, gute sehr viele davon (<a href="https://doi.org/10.1073/pnas.61.1.25">Marsaglia 1968</a>). Heutige Codes verwenden Generatoren mit viel längerer Periode. Diese Seite verwendet xoshiro128** (<a href="https://doi.org/10.1145/3460772">Blackman und Vigna 2021</a>) mit der Periode 2<sup>128</sup> − 1. Eine Photonenhistorie in Wasser braucht mit ihren Elektronen etwa 200 bis 300 Zufallszahlen. Fünf Millionen Historien brauchen also schon mehr Zahlen, als RANDU liefert, bevor es sich wiederholt.</p>
@@ -198,7 +197,6 @@ M834 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">�
 </div>
 <div class="graph"><div>
 <figure class="fig" id="fig-inverse"></figure>
-<p class="cap">Oben: Eine Zufallszahl ξ auf der senkrechten Achse führt zu einer freien Weglänge s. Unten: Häufigkeit der gezogenen Weglängen und das Exponentialgesetz.</p>
 </div></div>
 </div>
 <div class="pair">
@@ -209,7 +207,6 @@ M834 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">�
 </div>
 <div class="graph"><div>
 <figure class="fig" id="fig-reject"></figure>
-<p class="cap">Streuwinkel des Photons bei der Compton-Streuung nach Klein und Nishina.</p>
 </div></div>
 <div class="after">
 <p>Bei hoher Energie werden die Photonen überwiegend nach vorn gestreut, und fast alle Punkte sind verschwendet. Codes ziehen deshalb aus einer Kurve, die leicht zu invertieren ist und knapp über der wahren liegt.</p>
@@ -260,10 +257,12 @@ M834 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">�
 </div>
 <div class="graph"><div>
 <figure class="fig" id="fig-condensed"></figure>
-<p class="cap">Links: zwölf Elektronen von 5 MeV in Wasser, elastische Streuung mit mittlerem Energieverlust. Rechts: mittlere Tiefe und laterale Versetzung am Ende der Bahn.</p>
+<p class="cap">Simuliert werden nur die elastische Streuung und der mittlere Energieverlust.</p>
 </div></div>
 <div class="after">
-<p>Die Schrittlänge ist ein künstlicher Parameter, und das Ergebnis darf nicht von ihr abhängen. Fliegt das Elektron geradeaus und wird erst am Ende des Schritts abgelenkt, dringt es zu tief ein: um 6 % bei 20 % Energieverlust pro Schritt. Findet die Ablenkung an einer zufälligen Stelle im Schritt statt, stimmen bei gleichen Schritten mittlere Tiefe und laterale Versetzung auf 1 %. Das ist der „random hinge“ des Codes PENELOPE (<a href="https://doi.org/10.1016/0168-583X(93)95827-R">Fernández-Varea et al. 1993</a>). Die Simulation auf dieser Seite verwendet ihn.</p>
+<h3>Der Algorithmus Schritt für Schritt</h3>
+<div id="stepalgo"></div>
+<p>Die Schrittlänge ist ein künstlicher Parameter, und das Ergebnis darf nicht von ihr abhängen. Fliegt das Elektron geradeaus und wird erst am Ende des Schritts abgelenkt, dringt es zu tief ein: um 6 % bei 20 % Energieverlust pro Schritt. Findet die Ablenkung an einer zufälligen Stelle im Schritt statt, stimmen bei gleichen Schritten mittlere Tiefe und laterale Versetzung auf 1 %. Das ist der „random hinge“ des Codes PENELOPE (<a href="https://doi.org/10.1016/0168-583X(93)95827-R">Fernández-Varea et al. 1993</a>). Die Simulation auf dieser Seite verwendet ihn. Die laterale Versetzung ist der Abstand von der Strahlachse, in dem das Elektron stoppt (quadratischer Mittelwert über alle Elektronen).</p>
 <p>Die Abhängigkeit von der Schrittlänge war ein bekanntes Problem früher Codes. An der Wand einer Ionisationskammer verfälschte sie das berechnete Ansprechvermögen (<a href="https://doi.org/10.1088/0031-9155/30/5/005">Bielajew et al. 1985</a>). PRESTA (<a href="https://doi.org/10.1016/S0168-583X(86)80027-1">1986</a>) verringerte diese Artefakte, EGSnrc (<a href="https://doi.org/10.1118/1.598917">Kawrakow 2000</a>) beseitigte sie.</p>
 <p class="vm"><a href="#">Details</a></p>
 <div class="more" hidden>
@@ -296,7 +295,7 @@ c-4-3.333-8.333-7.667-13 -13l-13-13l77-155 77-156c66 199.333 139 419.667
 </div>
 <div class="graph"><div>
 <figure class="fig" id="fig-dvh"></figure>
-<p class="cap">Zielvolumen mit 60 000 Voxeln und nahezu homogener Dosis von 60 Gy. Links: eine Schicht. Das Rauschen ist normalverteilt und von Voxel zu Voxel unabhängig.</p>
+<p class="cap">Die geplante Dosis ist fast homogen. Das Rauschen ist normalverteilt und von Voxel zu Voxel unabhängig.</p>
 </div></div>
 <div class="after">
 <p>Die AAPM Task Group 105 rät deshalb, auf ein Volumen statt auf ein einzelnes Voxel zu verschreiben und die Unsicherheit über ein Volumen gemittelt anzugeben (<a href="https://doi.org/10.1118/1.2795842">Chetty et al. 2007</a>).</p>
@@ -316,12 +315,13 @@ c-4-3.333-8.333-7.667-13 -13l-13-13l77-155 77-156c66 199.333 139 419.667
 <h2>Varianzreduktion</h2>
 <p class="intro">Varianzreduktion erreicht dieselbe Unsicherheit in kürzerer Rechenzeit.</p>
 <p>Hinter einer dicken Abschirmung verbringt eine direkte (analoge) Simulation fast ihre gesamte Zeit mit Photonen, die nie ankommen. Varianzreduktion simuliert bevorzugt die Historien, die zum Ergebnis beitragen, und gleicht das durch ein statistisches Gewicht aus. Der Erwartungswert bleibt gleich, nur die Streuung wird kleiner.</p>
+<p>Die Simulation bestimmt die Transmission einer Bleiwand: die Zahl der transmittierten Photonen pro einfallendem Photon. Ein Nadelstrahl aus Photonen von 1,25 MeV, der mittleren Energie von Cobalt-60, trifft senkrecht auf die Wand. Die Wand ist 2 bis 16 cm dick und seitlich unbegrenzt. Gezählt werden alle Photonen, die an der unteren Fläche austreten, primäre und gestreute, in jeder Richtung.</p>
 <p>Die Effizienz <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ε</mi></mrow><annotation encoding="application/x-tex">\varepsilon</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mord mathnormal">ε</span></span></span></span> setzt die Varianz <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>s</mi><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">s^2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8141em;"></span><span class="mord"><span class="mord mathnormal">s</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span></span></span></span> ins Verhältnis zur Rechenzeit <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi></mrow><annotation encoding="application/x-tex">t</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span></span></span></span>. Sie hängt nicht von der Zahl der Historien ab:</p>
 <span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>ε</mi><mo>=</mo><mfrac><mn>1</mn><mrow><msup><mi>s</mi><mn>2</mn></msup><mtext> </mtext><mi>t</mi></mrow></mfrac></mrow><annotation encoding="application/x-tex">\varepsilon = \frac{1}{s^2\,t}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mord mathnormal">ε</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal">s</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7401em;"><span style="top:-2.989em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">t</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span>
 </div>
 <div class="graph"><div>
 <figure class="fig" id="fig-vrt"></figure>
-<p class="cap">Photonen von 1,25 MeV (Cobalt-60) auf eine Bleiwand. Oben: Bahnen einiger Historien. Jedes Verfahren erhält die gleiche Rechenzeit. Nur Compton-Streuung und Absorption, Abschneideenergie 50 keV.</p>
+<p class="cap">Oben: Bahnen einiger Historien in Blei (11,35 g/cm³), Strahl von oben. Die Unsicherheit ist eine relative Standardabweichung; jedes Verfahren erhält die gleiche Rechenzeit. Photonen werden Compton-gestreut; Photoeffekt und Paarbildung beenden die Historie. Photonen unter 50 keV werden nicht weiter verfolgt. Rayleigh-Streuung, Elektronen mit ihrer Bremsstrahlung und Vernichtungsphotonen sind weggelassen.</p>
 </div></div>
 <div class="after">
 <ul>
@@ -329,10 +329,11 @@ c-4-3.333-8.333-7.667-13 -13l-13-13l77-155 77-156c66 199.333 139 419.667
 <li><b>Exponentialtransformation.</b> Die freie Weglänge wird in Strahlrichtung gestreckt. Das Gewicht korrigiert das Verhältnis der wahren zur veränderten Wahrscheinlichkeit: <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>w</mi><mo>=</mo><mfrac><mi>μ</mi><msup><mi>μ</mi><mo>∗</mo></msup></mfrac><mtext> </mtext><msup><mi>e</mi><mrow><mo>−</mo><mo stretchy="false">(</mo><mi>μ</mi><mo>−</mo><msup><mi>μ</mi><mo>∗</mo></msup><mo stretchy="false">)</mo><mi>s</mi></mrow></msup></mrow><annotation encoding="application/x-tex">w = \frac{\mu}{\mu^*}\,e^{-(\mu - \mu^*)s}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1.3784em;vertical-align:-0.4811em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.7475em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathnormal mtight">μ</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6183em;"><span style="top:-2.786em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="katex-sizing reset-size3 size1 mtight"><span class="mbin mtight">∗</span></span></span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.4461em;"><span class="pstrut" style="height:3em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">μ</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.4811em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal">e</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8973em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mopen mtight">(</span><span class="mord mathnormal mtight">μ</span><span class="mbin mtight">−</span><span class="mord mtight"><span class="mord mathnormal mtight">μ</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7633em;"><span style="top:-2.931em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="katex-sizing reset-size3 size1 mtight"><span class="mbin mtight">∗</span></span></span></span></span></span></span></span><span class="mclose mtight">)</span><span class="mord mathnormal mtight">s</span></span></span></span></span></span></span></span></span></span></span></span>.</li>
 </ul>
 <p>Bei 2 cm ist Splitting langsamer als die analoge Simulation: Die zusätzlichen Photonen zu verfolgen kostet mehr, als es bringt. Bei 16 cm kommt nur eines von 8000 Photonen durch; Splitting ist dann etwa 50-mal und die Exponentialtransformation etwa 200-mal so effizient.</p>
+<p>Beide Verfahren eignen sich für Abschirmungsrechnungen, bei denen eine einzelne Zahl hinter einer dicken Wand gesucht ist. Die Simulation oben auf der Seite verwendet sie nicht, weil sie die Dosis in jedem Voxel berechnet. Alle diese Voxel werden von Photonen erreicht: In 20 cm Wassertiefe beträgt die Dosis eines 6-MV-Strahls noch etwa 40 % des Maximums. Würde ein Bereich bevorzugt, stiege bei gleicher Rechenzeit die Unsicherheit in den anderen. Auch der Strahlerkopf wird nicht simuliert: Die Photonen starten mit einem vorgegebenen Spektrum, ohne Kopfstreuung.</p>
+<p><b>Im Strahlerkopf</b> erreicht nur ein kleiner Teil der Bremsstrahlungsphotonen das Feld. Gerichtetes Bremsstrahlungssplitting erzeugt pro Ereignis viele Photonen und verwirft die, die das Feld verfehlen, mit Russischem Roulette. In BEAMnrc, einem Monte-Carlo-Code für Strahlerköpfe auf der Basis von EGSnrc, ist das für einen 6-MV-Strahl mehr als 20-mal so effizient wie Splitting ohne Rücksicht auf die Richtung (<a href="https://doi.org/10.1118/1.1788912">Kawrakow et al. 2004</a>).</p>
+<p><b>Im Patienten</b> verwenden schnelle Codes eine Historie mehrmals an verschiedenen Orten (XVMC, <a href="https://doi.org/10.1088/0031-9155/45/8/308">Kawrakow und Fippel 2000</a>). Das senkt die Unsicherheit in der ganzen Dosisverteilung.</p>
 <p class="vm"><a href="#">Details</a></p>
 <div class="more" hidden>
-<p><b>Im Strahlerkopf</b> erreicht nur ein kleiner Teil der Bremsstrahlungsphotonen das Feld. Gerichtetes Bremsstrahlungssplitting erzeugt pro Ereignis viele Photonen und verwirft die, die das Feld verfehlen, mit Russischem Roulette. In BEAMnrc ist das für einen 6-MV-Strahl mehr als 20-mal so effizient wie Splitting ohne Rücksicht auf die Richtung (<a href="https://doi.org/10.1118/1.1788912">Kawrakow et al. 2004</a>).</p>
-<p><b>Im Patienten</b> verwenden schnelle Codes eine Historie mehrmals an verschiedenen Orten (XVMC, <a href="https://doi.org/10.1088/0031-9155/45/8/308">Kawrakow und Fippel 2000</a>).</p>
 <p><b>Korrelierte Stichproben.</b> Kommt es nur auf den Unterschied zweier ähnlicher Aufbauten an, zum Beispiel mit und ohne Bleischicht, werden beide mit denselben Zufallszahlen gerechnet. Der größte Teil des Rauschens ist dann in beiden gleich und kürzt sich im Verhältnis heraus.</p>
 <p><b>Range Rejection.</b> Ein Elektron, das seinen Bereich mit der verbleibenden Energie nicht mehr verlassen kann, wird sofort absorbiert. Das ist eine Näherung, denn seine Bremsstrahlung geht verloren.</p>
 <p><b>Risiko.</b> Schwanken die Gewichte stark, kann eine seltene Historie mit sehr großem Gewicht das Ergebnis bestimmen. Die berechnete Unsicherheit ist dann zu klein, bis eine solche Historie auftritt.</p>
@@ -342,16 +343,12 @@ c-4-3.333-8.333-7.667-13 -13l-13-13l77-155 77-156c66 199.333 139 419.667
 </section>
 
 <section id="parameters">
-<div class="pair">
-<div class="before">
 <h2>Parameter</h2>
-<p class="intro">Die Parameter bestimmen Unsicherheit, Genauigkeit und Rechenzeit. Die ersten fünf lassen sich oben auf der Seite ändern.</p>
+<p class="intro">Die Parameter bestimmen Unsicherheit, Genauigkeit und Rechenzeit. Die ersten fünf lassen sich <a href="#settings">oben auf der Seite</a> ändern.</p>
 <p>Drei Arten von Parametern sind zu unterscheiden: solche, die nur das Rauschen ändern, solche, die Genauigkeit gegen Zeit tauschen, und die Eingangsdaten. Nur bei der ersten Art hilft längeres Rechnen.</p>
-</div>
-<div class="graph"><div>
 <div class="wide"><table class="small">
-<tr><th>Parameter</th><th>größerer Wert</th><th>üblich</th></tr>
-<tr><td><b>Zahl der Historien</b></td><td>Unsicherheit fällt mit <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><msqrt><mi>N</mi></msqrt></mrow><annotation encoding="application/x-tex">1/\sqrt N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1.1767em;vertical-align:-0.25em;"></span><span class="mord">1/</span><span class="mord sqrt"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.9267em;"><span class="svg-align" style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.109em;padding-left:0.833em;">N</span></span><span style="top:-2.8867em;"><span class="pstrut" style="height:3em;"></span><span class="hide-tail" style="min-width:0.853em;height:1.08em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="1.08em" viewBox="0 0 400000 1080" preserveAspectRatio="xMinYMin slice"><path d="M95,702
+<tr><th>Parameter</th><th>Bedeutung</th><th>Wirkung</th><th>üblicher Wert</th></tr>
+<tr><td><b>Zahl der Historien</b></td><td>Zahl der simulierten Photonen, jedes mit allen freigesetzten Teilchen</td><td>mehr Historien: Die Unsicherheit fällt mit <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><msqrt><mi>N</mi></msqrt></mrow><annotation encoding="application/x-tex">1/\sqrt N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1.1767em;vertical-align:-0.25em;"></span><span class="mord">1/</span><span class="mord sqrt"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.9267em;"><span class="svg-align" style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.109em;padding-left:0.833em;">N</span></span><span style="top:-2.8867em;"><span class="pstrut" style="height:3em;"></span><span class="hide-tail" style="min-width:0.853em;height:1.08em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="1.08em" viewBox="0 0 400000 1080" preserveAspectRatio="xMinYMin slice"><path d="M95,702
 c-2.7,0,-7.17,-2.7,-13.5,-8c-5.8,-5.3,-9.5,-10,-9.5,-14
 c0,-2,0.3,-3.3,1,-4c1.3,-2.7,23.83,-20.7,67.5,-54
 c44.2,-33.3,65.8,-50.3,66.5,-51c1.3,-1.3,3,-2,5,-2c4.7,0,8.7,3.3,12,10
@@ -362,19 +359,17 @@ c5.3,-9.3,12,-14,20,-14
 H400000v40H845.2724
 s-225.272,467,-225.272,467s-235,486,-235,486c-2.7,4.7,-9,7,-19,7
 c-6,0,-10,-1,-12,-3s-194,-422,-194,-422s-65,47,-65,47z
-M834 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1133em;"><span></span></span></span></span></span></span></span></span>, Zeit wächst mit <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span></span></span></span></td><td>10⁷ bis 10⁹ für einen Plan, mehr für einen Strahlerkopf</td></tr>
-<tr><td><b>Voxelgröße</b></td><td>weniger Rauschen, aber Gradienten werden herausgemittelt</td><td>2 bis 3 mm im Patienten; unter 1 mm an Grenzflächen</td></tr>
-<tr><td><b>Startwert (Seed)</b></td><td>ein anderes, gleichwertiges Ergebnis</td><td>beliebig</td></tr>
-<tr><td><b>Abschneideenergie der Elektronen</b> (ECUT)</td><td>schneller; die Energie eines Elektrons darunter wird an Ort und Stelle deponiert</td><td>Reichweite bei dieser Energie, im Material des Voxels, unter einem Drittel der Voxelgröße</td></tr>
-<tr><td><b>Abschneideenergie der Photonen</b> (PCUT)</td><td>etwas schneller; niederenergetische Photonen werden lokal absorbiert</td><td>10 bis 50 keV</td></tr>
-<tr><td><b>Schwelle für Sekundärteilchen</b></td><td>weniger δ-Elektronen und Photonen als Einzelereignisse, weniger Straggling</td><td>wie die Abschneideenergien</td></tr>
-<tr><td><b>Schrittlänge</b></td><td>schneller; darf das Ergebnis nicht beeinflussen</td><td>Energieverlust von 1 bis 25 % pro Schritt</td></tr>
-<tr><td><b>Wirkungsquerschnitte</b></td><td colspan="2">systematisch: 1 bis 2 % für Photonen im MeV-Bereich; sie gehen direkt in die Dosis ein</td></tr>
-<tr><td><b>Quelle</b></td><td colspan="2">systematisch: Energie und Breite des Elektronenstrahls auf dem Target werden an gemessene Dosiskurven angepasst</td></tr>
-<tr><td><b>Material des Voxels</b></td><td colspan="2">systematisch: aus der CT-Zahl zugeordnet</td></tr>
+M834 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1133em;"><span></span></span></span></span></span></span></span></span>, die Zeit wächst mit <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span></span></span></span></td><td>10⁷ bis 10⁹ für einen Plan, mehr für einen Strahlerkopf</td></tr>
+<tr><td><b>Voxelgröße</b></td><td>Kantenlänge der Volumenelemente, über die die Dosis gemittelt wird</td><td>größere Voxel: weniger Rauschen, aber steile Dosisgradienten werden geglättet</td><td>2 bis 3 mm im Patienten, unter 1 mm an Grenzflächen</td></tr>
+<tr><td><b>Startwert (Seed)</b></td><td>Startwert des Zufallszahlengenerators; er legt die ganze Folge fest</td><td>anderer Startwert: ein anderes, gleichwertiges Ergebnis</td><td>beliebig</td></tr>
+<tr><td><b>Abschneideenergie der Elektronen</b> (ECUT)</td><td>unter dieser Energie wird ein Elektron nicht weiter verfolgt; seine restliche Energie wird an Ort und Stelle deponiert</td><td>höhere Abschneideenergie: schneller, aber die Energie wird zu nah am Ort der Freisetzung deponiert</td><td>so gewählt, dass die restliche Reichweite unter einem Drittel der Voxelgröße liegt</td></tr>
+<tr><td><b>Abschneideenergie der Photonen</b> (PCUT)</td><td>unter dieser Energie wird ein Photon nicht weiter verfolgt und an Ort und Stelle absorbiert</td><td>höhere Abschneideenergie: etwas schneller, aber niederenergetische Streuphotonen kommen nicht mehr weiter</td><td>10 bis 50 keV</td></tr>
+<tr><td><b>Schwelle für Sekundärteilchen</b></td><td>Energie, ab der ein δ-Elektron oder Bremsstrahlungsphoton als eigenes Teilchen simuliert wird; kleinere Verluste stecken im mittleren Energieverlust des Schritts</td><td>höhere Schwelle: schneller, aber die Energieverluste der Elektronen schwanken zu wenig (weniger Straggling)</td><td>wie die Abschneideenergien</td></tr>
+<tr><td><b>Schrittlänge</b></td><td>Weg eines Elektrons, auf dem viele Stöße zusammengefasst werden (Abb. 8)</td><td>längere Schritte: schneller; bei einem guten Algorithmus ändert sich das Ergebnis nicht</td><td>Energieverlust von 1 bis 25 % pro Schritt</td></tr>
+<tr><td><b>Wirkungsquerschnitte</b></td><td>Wahrscheinlichkeiten der Wechselwirkungen, für jede Energie und jedes Material</td><td>ein Fehler geht direkt in die Dosis ein; mehr Historien verringern ihn nicht</td><td>Unsicherheit von 1 bis 2 % für Photonen im MeV-Bereich</td></tr>
+<tr><td><b>Quelle</b></td><td>Energie, Ort und Richtung der Teilchen beim Start</td><td>ein Fehler verändert Tiefendosis und Profile; mehr Historien verringern ihn nicht</td><td>Energie und Breite des Elektronenstrahls auf dem Target, an gemessene Dosiskurven angepasst</td></tr>
+<tr><td><b>Material des Voxels</b></td><td>Zusammensetzung und Dichte; sie bestimmen die Wirkungsquerschnitte</td><td>ein falsches Material ergibt eine falsche Dosis im Voxel; mehr Historien verringern den Fehler nicht</td><td>aus der CT-Zahl zugeordnet</td></tr>
 </table></div>
-</div></div>
-</div>
 <div class="pair">
 <div class="before">
 <p>Die Abschneideenergie der Elektronen hat den größten Einfluss auf die Rechenzeit. Ein Elektron von 1 MeV kommt in Wasser noch 4 mm weit. Wird seine Energie dort absorbiert, wo es freigesetzt wird, ist die Dosis im Aufbaubereich zu hoch, in den ersten 2 mm um 43 %. Bei 200 keV beträgt die Reichweite 0,4 mm und die Abweichung 1 %. In Lunge kommen dieselben Elektronen fast viermal so weit, 1,7 mm bei 200 keV.</p>
@@ -405,7 +400,6 @@ M834 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">�
 </div>
 <div class="graph"><div>
 <figure class="fig" id="fig-codes"></figure>
-<p class="cap">Erscheinungsjahre wichtiger Versionen.</p>
 </div></div>
 </div>
 <h3>Planungscodes</h3>
@@ -438,11 +432,51 @@ M834 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">�
 </section>
 
 <section id="alternatives">
+<h2>Alternativen</h2>
+<p class="intro">Bestrahlungsplanungssysteme verwenden vier Arten von Dosisalgorithmen. Neben Monte Carlo sind das der Nadelstrahl-Algorithmus, Faltung und Superposition sowie die Lösung der Boltzmann-Gleichung auf einem Gitter.</p>
+<p>Alle berechnen die Dosis aus dem gleichen Strahl. Sie unterscheiden sich vor allem darin, wie sie die von den Photonen freigesetzten Elektronen behandeln, und deshalb am meisten in der Lunge, an Grenzflächen und in kleinen Feldern.</p>
+<div class="flow">
+<div class="method">
+<h3>Nadelstrahl-Algorithmus</h3>
+<p>Das Feld wird aus vielen schmalen Strahlen zusammengesetzt, deren Dosis in Wasser schon bekannt ist.</p>
+<ol>
+<li><b>Das Feld teilen</b> in schmale Strahlen, zum Beispiel von 5 × 5 mm².</li>
+<li><b>Die Dosis eines schmalen Strahls</b> in Wasser aus einer Tabelle nehmen. Sie wurde einmal vorab berechnet und zeigt, wie sich die Dosis in die Tiefe und zur Seite verteilt.</li>
+<li><b>Die Tiefe skalieren</b> mit der Dichte entlang des Strahls: 10 cm Lunge zählen wie 2,6 cm Wasser.</li>
+<li><b>Addieren:</b> alle schmalen Strahlen, jeder mit seiner Photonenfluenz gewichtet.</li>
+</ol>
+<p>Das ist sehr schnell. Skaliert wird aber nur die Tiefe, die Ausbreitung zur Seite bleibt die von Wasser. In der Lunge fliegen die Elektronen weiter zur Seite, als der Algorithmus annimmt. Verwendet wird er in älteren Planungssystemen und bei der Optimierung.</p>
+</div>
+<div class="method">
+<h3>Faltung und Superposition</h3>
+<p>Die Rechnung wird in zwei Teile getrennt: wo die Photonen Energie freisetzen und wo diese Energie deponiert wird (<a href="https://doi.org/10.1118/1.595774">Mackie 1985</a>).</p>
+<ol>
+<li><b>Die freigesetzte Energie berechnen,</b> an jedem Punkt des Patienten, aus der Schwächung der Photonen.</li>
+<li><b>Den Kernel nehmen.</b> Er zeigt, wie Elektronen und gestreute Photonen die Energie in Wasser um den Ort der Freisetzung verteilen, und wurde vorab mit Monte Carlo berechnet.</li>
+<li><b>Den Kernel strecken</b> mit der Dichte zwischen den beiden Punkten. In der Lunge reicht er fast viermal so weit, auch zur Seite.</li>
+<li><b>Addieren:</b> die Beiträge aller Orte der Freisetzung.</li>
+</ol>
+<p>Der Collapsed-Cone-Algorithmus verkürzt die Summe: Er teilt die Richtungen in Kegel und bewegt die Energie jedes Kegels entlang seiner Achse (<a href="https://doi.org/10.1118/1.596360">Ahnesjö 1989</a>). Ein weiteres Beispiel ist AAA. Der gestreckte Kernel setzt gerade Wege von der Freisetzung bis zur Deposition voraus. Wirkliche Elektronen werden unterwegs gestreut. Deshalb bleiben Fehler an Grenzflächen und in der Lunge, und in kleinen Feldern sind sie größer (<a href="https://doi.org/10.1118/1.1861154">Jones und Das 2005</a>).</p>
+</div>
+<div class="method">
+<h3>Boltzmann-Gleichung auf einem Gitter</h3>
+<p>Der Algorithmus berechnet die mittlere Zahl der Teilchen überall zugleich, ohne einzelne zu verfolgen (<a href="https://doi.org/10.1088/0031-9155/55/3/002">Vassiliev 2010</a>).</p>
+<ol>
+<li><b>Einteilen:</b> den Patienten in Zellen, die Richtungen in Winkel und die Energien in Gruppen.</li>
+<li><b>Die Photonen berechnen,</b> in jeder Zelle, zuerst die primären aus ihrer Schwächung, dann die gestreuten.</li>
+<li><b>Die Elektronen berechnen,</b> die sie in jeder Zelle freisetzen. Sie sind die Quelle für den nächsten Schritt.</li>
+<li><b>Jede Zelle bilanzieren:</b> was hineinfließt, freigesetzt wird, gestreut wird und hinausfließt. Das geschieht von der höchsten Energiegruppe zur niedrigsten und wird in jeder Gruppe wiederholt, bis sich das Ergebnis nicht mehr ändert.</li>
+<li><b>Die Dosis berechnen</b> aus der Elektronenfluenz und dem Bremsvermögen.</li>
+</ol>
+<p>Die Streuung der Elektronen ist enthalten, Lunge und Grenzflächen werden also richtig behandelt. Statt des Rauschens gibt es einen Fehler des Gitters, und die Fluenz in allen Zellen, Winkeln und Gruppen braucht viel Speicher. So arbeitet Acuros XB. Der <a href="#solver">Löser dieser Seite</a> gehört zur gleichen Gruppe.</p>
+</div>
+<div class="method">
+<h3>Neuronale Netze</h3>
+<p>Ein neuronales Netz enthält keine Transportphysik. Es wird mit vielen berechneten Dosisverteilungen trainiert und schätzt dann die Dosis für einen neuen Patienten oder entfernt das Rauschen aus einer kurzen Monte-Carlo-Rechnung. Zuverlässig ist es nur für Fälle, die den Trainingsdaten ähnlich sind.</p>
+</div>
+</div>
 <div class="pair">
 <div class="before">
-<h2>Alternativen</h2>
-<p class="intro">Andere Dosisalgorithmen weichen am stärksten in Lunge, an Grenzflächen und in kleinen Feldern von Monte Carlo ab.</p>
-<p>Alle Dosisalgorithmen nähern dasselbe Transportproblem an. Sie unterscheiden sich darin, was sie vernachlässigen, und vor allem in der Behandlung der Elektronen.</p>
 <h3>Wo einfache Korrekturen versagen</h3>
 <p>Die einfachste Korrektur für Lunge skaliert die Tiefe mit der Dichte: 10 cm Lunge mit 0,26 g/cm³ zählen wie 2,6 cm Wasser. Für die Photonen ist das richtig, für die Elektronen nicht. In Lunge kommen sie viermal so weit und verlassen ein kleines Feld seitlich. In einem Feld von 3 × 3 cm² mit 15 MV liefert die Korrektur eine etwa 40 % zu hohe Dosis.</p>
 </div>
@@ -451,15 +485,6 @@ M834 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">�
 <p class="cap">Tiefendosis auf der Achse, 15 MV, SSD 100 cm. Beide Kurven aus der Simulation dieser Seite; gestrichelt: Tiefendosis in Wasser bei der skalierten Tiefe, korrigiert um den Abstand zur Quelle. Statistische Unsicherheit bis 1,3 %.</p>
 </div></div>
 </div>
-<h3>Übersicht</h3>
-<div class="wide"><table class="small">
-<tr><th>Verfahren</th><th>Idee</th><th>Grenzen</th><th>Beispiele</th></tr>
-<tr><td><b>Nadelstrahl (Pencil Beam)</b></td><td>Dosis eines schmalen Strahls in Wasser, über das Feld summiert, Tiefe mit der Dichte skaliert</td><td>kein lateraler Elektronentransport in Inhomogenitäten</td><td>ältere Planungssysteme, Optimierung</td></tr>
-<tr><td><b>Faltung und Superposition</b></td><td>von den Photonen freigesetzte Energie × Dosisverteilung um einen Punkt, mit der Dichte gestreckt (<a href="https://doi.org/10.1118/1.595774">Mackie 1985</a>, <a href="https://doi.org/10.1118/1.596360">Ahnesjö 1989</a>)</td><td>Elektronen laufen geradeaus; Fehler an Grenzflächen und in Lunge, größer in kleinen Feldern (<a href="https://doi.org/10.1118/1.1861154">Jones und Das 2005</a>)</td><td>Collapsed Cone, AAA</td></tr>
-<tr><td><b>Gitterlösung der Boltzmann-Gleichung</b></td><td>Fluenz auf einem Gitter aus Ort, Richtung und Energie (<a href="https://doi.org/10.1088/0031-9155/55/3/002">Vassiliev 2010</a>)</td><td>Gitterfehler statt Rauschen; viel Speicher</td><td>Acuros XB, der Löser dieser Website</td></tr>
-<tr><td><b>Monte Carlo</b></td><td>Mittelwert über einzelne Historien</td><td>Rauschen, Rechenzeit</td><td>Monaco, RayStation, universelle Codes</td></tr>
-<tr><td><b>neuronale Netze</b></td><td>an berechneten Dosisverteilungen trainiert</td><td>zuverlässig nur für Fälle ähnlich den Trainingsdaten</td><td>Entrauschen, schnelle Vorschau</td></tr>
-</table></div>
 <div class="pair">
 <div class="before">
 <h3>Zufallszahlen oder Gitter</h3>
@@ -584,7 +609,7 @@ M834 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">�
 </table></div>
 </div></div>
 <div class="after">
-<p>Die berechneten Tiefendosen stimmen auf 0,4 Prozentpunkte mit den gemessenen überein. Sie sind kein unabhängiger Test, weil die Spektren mit dem <a href="#solver">Löser</a> an dieselben Messungen angepasst wurden. Sie zeigen aber, dass Simulation und Löser dieselbe Tiefendosis ergeben. Die ersten vier Zeilen sind unabhängige Tests.</p>
+<p>Die Tiefendosen bei 6 und 10 MV stimmen auf 0,4 Prozentpunkte mit denen überein, die an einem Elekta Versa HD gemessen wurden (<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC5690217/">Narayanasamy et al. 2016</a>; Feld 10 × 10 cm², SSD 100 cm). Für 15 MV wurde keine Messung am Versa HD gefunden; die Referenz ist zwischen den Werten des Versa HD bei 10 und 18 MV interpoliert. Die Tiefendosen sind kein unabhängiger Test, weil die Spektren mit dem <a href="#solver">Löser</a> an dieselben Referenzwerte angepasst wurden. Sie zeigen aber, dass Simulation und Löser dieselbe Tiefendosis ergeben. Die ersten vier Zeilen sind unabhängige Tests.</p>
 <p class="muted">Nicht enthalten: kohärente Streuung, Elektronenbindung bei der Compton-Streuung (nur im totalen Wirkungsquerschnitt), Fluoreszenz, Annihilation im Flug, Kernreaktionen, Kopfstreuung als eigene Quelle, Kontaminationselektronen. Bremsstrahlungsphotonen unter 5 % der Elektronenenergie werden lokal absorbiert. Lunge ist Wasser mit der Dichte 0,26 g/cm³, Knochen ist kortikaler Knochen (ICRP, 1,85 g/cm³). Die Simulation dient dem Verständnis und ist nicht für die klinische Anwendung bestimmt.</p>
 </div>
 </div>
@@ -593,6 +618,10 @@ M834 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">�
 </div>
 </main>
 <footer class="right"><a href="#" id="aboutlink">Über</a> · <a href="#" id="srclink">Quellen</a> · <a href="../../privacy.html">Datenschutz</a></footer>
+<dialog id="algpop" class="pop">
+<button class="close" aria-label="schließen">×</button>
+<div id="algtext"></div>
+</dialog>
 <dialog id="aboutpop" class="pop narrow">
 <button class="close" aria-label="schließen">×</button>
 <h2>Über</h2>
@@ -641,6 +670,7 @@ M834 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">�
 <script src="engine.js"></script>
 <script src="toy.js"></script>
 <script src="plot.js"></script>
+<script src="algorithms.js"></script>
 <script src="sim.js"></script>
 <script src="figures.js"></script>
 </body>

@@ -8,6 +8,10 @@ const START = { d: [5, 10, 5], mats: ["water", "lung", "water"], w: 10, h: 30, E
 const S = { ...START, d: [...START.d], mats: [...START.mats], tracks: true, relative: false };
 const PGY = 160.218;  // MeV/g to pGy (1 MeV/g = 160.2 pGy)
 const depthOf = () => S.d.reduce((a, b) => a + b, 0), layersOf = () => S.mats.map((m, i) => [m, S.d[i]]).filter(l => l[1] > 0);
+const layerText = list => {  // "10 cm water, 3 cm lead and 5 cm water"; neighbours of the same material as one layer
+  const o = []; for (const [m, d] of list) o.at(-1)?.[0] === m ? (o.at(-1)[1] += d) : o.push([m, d]);
+  const t = o.map(([m, d]) => `${fn(+d.toFixed(2))} cm ${matName(m)}`); return t.length > 1 ? t.slice(0, -1).join(", ") + tr(" and ", " und ") + t.at(-1) : t[0];
+};
 const matAt = z => { let q = 0; for (const [m, d] of layersOf()) { q += d; if (z < q) return m; } return layersOf().at(-1)[0]; };
 const TURBO = [[0.13572138, 4.6153926, -42.66032258, 132.13108234, -152.94239396, 59.28637943], [0.09140261, 2.19418839, 4.84296658, -14.18503333, 4.27729857, 2.82956604], [0.1066733, 12.64194608, -60.58204836, 110.36276771, -89.90310912, 27.34824973]];  // Turbo colour map (Mikhailov 2019)
 const turbo = f => TURBO.map(c => 255 * Math.min(Math.max(c.reduceRight((s, q) => s * (0.05 + 0.9 * f) + q, 0), 0), 1));
@@ -133,6 +137,8 @@ const GRAPH = { W: 1000, H: 250, x0: 0, y0: 8, h: 196 };
 function nice(v) { const p = 10 ** Math.floor(Math.log10(v)); return [1, 1.5, 2, 3, 4, 5, 6, 8, 10].map(q => q * p).find(q => q >= v * 0.999); }
 const depthTicks = L => (L > 10 ? { step: 5, minor: 1 } : L > 4 ? { step: 1, minor: 0.5 } : L > 1.5 ? { step: 0.5, minor: 0.1 } : { step: 0.2, minor: 0.1 });
 function depthGraph() {
+  const beam = `${ENERGY.find(e => e[0] === String(S.E))?.[1] ?? S.E}`, field = `${fn(S.w)} × ${fn(S.w)} cm²`, off = S.electrons ? "" : tr(", electron transport switched off", ", Elektronentransport ausgeschaltet");
+  $("ddtitle").textContent = tr(`Dose on the central axis as a function of depth, for a ${beam} photon beam, ${field}, in ${layerText(layersOf())}, calculated with ${big(R.n)} ${R.n === 1 ? "history" : "histories"}${off}`, `Dosis auf der Zentralachse in Abhängigkeit von der Tiefe, für einen ${beam.replace(" ", "-")}-Photonenstrahl, ${field}, in ${layerText(layersOf())}, berechnet mit ${big(R.n)} ${R.n === 1 ? "Historie" : "Historien"}${off}`);
   const host = $("ddgraph"), W = Math.max(host.clientWidth, 300) || 1000, nz = R.page.tally.nz, L = depthOf(), D = Array.from({ length: nz }, (_, k) => (R.n ? axisDose(k) : 0)), top = nice(Math.max(top_ * 1.1, 0.01)), dec = 10 ** Math.floor(Math.log10(top)), step = [0.1, 0.2, 0.5, 1, 2].map(q => q * dec).find(s => top / s <= 8.01);
   R.old = D;
   let q = 0, back = ""; for (const [m, d] of layersOf()) { back += `<rect x="${W * px(q)}" y="${GRAPH.y0}" width="${W * px(d)}" height="${GRAPH.h}" fill="${paint(tint(m))}" fill-opacity="0.6"/>`; q += d; }
@@ -150,6 +156,7 @@ function depthGraph() {
   host.innerHTML = `<svg viewBox="0 0 ${W} ${GRAPH.H}" width="${W}" height="${GRAPH.H}" font-family="Arial, Helvetica, sans-serif" font-size="12" overflow="visible">${s}</svg>`;
 }
 function convergence() {  // relative uncertainty at the point against the number of histories
+  $("convtitle").textContent = tr(`Uncertainty of the dose at ${fx(mid(cellP()), 1)} cm depth, as a function of the number of histories N, for the set-up above`, `Unsicherheit der Dosis in ${fx(mid(cellP()), 1)} cm Tiefe in Abhängigkeit von der Zahl der Historien N, für den Aufbau oben`);
   const nmax = Math.max(S.n, 1e5), f = frame({ x0: 52, y0: 10, w: 352, h: 244, x: { a: 100, b: 10 ** Math.ceil(Math.log10(nmax)), log: true }, y: { a: 0.1, b: 100, log: true }, xlab: tr("number of histories N", "Zahl der Historien N"), ylab: tr("uncertainty (%)", "Unsicherheit (%)") }), i = cellP(), p = R.curve.map(q => [q.n, 100 * spread(q.sum[i], q.sq[i], q.n)]).filter(q => q[0] >= 100 && q[1] < 100);
   let s = f.s; const e = p.at(-1);
   if (e) { const at = n => [n, e[1] * Math.sqrt(e[0] / n)], X = geo(100, 10 ** Math.ceil(Math.log10(nmax)), 120).map(at).map(([a, b]) => [a, b > 100 || b < 0.1 ? NaN : b]); s += f.line(X, COL.electron, DASH) + p.map(([a, b]) => (b >= 0.1 ? `<circle cx="${f.x(a)}" cy="${f.y(b)}" r="2.4"/>` : "")).join(""); }
