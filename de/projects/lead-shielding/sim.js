@@ -19,7 +19,7 @@ const METHODS = {
 };
 
 // P: depth z in cm, lateral position y as fraction of the bar height (0 top, 1 bottom)
-const S = { beam: 10, phantom: 30, MU: Object.fromEntries(["6X", "10X", "15X", 6, 10, 15].map(E => [E, 100])), spectrum: true, Es: ["15X"], d: [10, 0.75, 5], mats: ["water", "lead", "water"], primary: true, head: true, contam: true, scatter: true, secondary: true, electrons: true, gradient: false, P: { z: 13.05, y: 0.5, fixed: true, at: {} } };  // P.fixed: P stays at the dose maximum behind the lead (at: per energy) until it is moved
+const S = { beam: 10, phantom: 30, MU: Object.fromEntries(["6X", "10X", "15X", 6, 10, 15].map(E => [E, 100])), spectrum: true, Es: ["15X", "10X"], d: [10, 0.75, 5], mats: ["water", "lead", "water"], primary: true, head: true, contam: true, scatter: true, secondary: true, electrons: true, gradient: false, P: { z: 13.05, y: 0.5, fixed: true, at: {} } };  // P.fixed: P stays at the dose maximum behind the lead (at: per energy) until it is moved
 let LMAX = 18, YMAX = 30, dragging = false, moving = false, hover = null; // drawn length: total thickness, frozen while dragging
 
 const $ = id => document.getElementById(id);
@@ -696,9 +696,10 @@ document.querySelector(".scale").addEventListener("dblclick", () => { fillLevels
 $("scalepop").querySelector(".close").addEventListener("click", () => $("scalepop").close());
 
 // lead benefit graph: lead thickness above which the dose maximum in the water behind it is below the one behind a gap (benefit.js);
-// with one energy, the ratio D_max(lead) / D_max(gap) as a gradient (blue below 1, red above, log scale to 2/3 and 1.5)
+// the ratio D_max(lead) / D_max(gap) as a gradient (blue below 1, red above, log scale to 2/3 and 1.5); one graph for every beam switched on
 const BEN = { W: 630, H: 448, X0: 58, X1: 629, Y0: 392, Y1: 8,  // the frame ends at the right edge, as the bar does
-  img: {}, grids: {}, view: null, at: {} };  // view: part shown in the large graph (null: as in the small one); at: part shown, by graph
+  img: {}, grids: {}, view: null, at: {}, of: {}, size: {} };  // view: part shown in the large graph (null: as in the small ones); at, of, size: part shown, beam and size, by graph
+const BENS = ["ben0", "ben1", "ben2"];  // the graphs on the page, from left to right; benbig: the large one
 // smooth curve through points without overshoot (monotone cubic, Fritsch-Carlson 1980)
 function smooth(x, y) {
   const n = x.length, h = [], d = [], m = [];
@@ -748,27 +749,31 @@ function benImage(E, v) {  // gradient as a data URL; the last ones are kept
   return (BEN.img[key] = cv.toDataURL());
 }
 function benTop(Es) {  // end of the lead axis: the lines lie roughly in the middle
-  const t = Es.flatMap(E => { const G = benGrid(E); return G.t.filter((_, i) => G.a[i] <= 40); }), lo = Math.min(...t), hi = Math.max(...t), v = Math.max(0.93 * (lo + hi), 1.25 * hi);
+  const t = Es.flatMap(E => { const G = benGrid(E); return G.t.filter((_, i) => G.a[i] <= 40); }), lo = Math.min(...t), hi = Math.max(...t), v = hi ? Math.max(0.93 * (lo + hi), 1.25 * hi) : 1;
   return [0.5, 0.6, 0.8, 1, 1.2, 1.5, 2, 2.5, 3, 3.5].find(q => q >= v) ?? 3.5;
 }
 const benStep = d => { const p = 10 ** Math.floor(Math.log10(d / 5)); return [1, 2, 5, 10].map(q => q * p).find(q => d / q <= 9); };  // distance of the major ticks for the length d
 function benefitGraph() {
-  const Es = inOrder(S.Es).filter(E => E in BENEFIT.t), full = { a0: 0, a1: 40, t0: 0, t1: benTop(Es) };
-  BEN.at = { bengraph: full, benbig: BEN.view ?? full };
-  $("bengraph").innerHTML = benDraw(Es, full, "small");
-  if ($("benview").open && Es.length) {
-    $("benbig").innerHTML = benDraw(Es, BEN.at.benbig, "big");
-    benTitle(Es);
-  }
+  const Es = inOrder(S.Es).filter(E => E in BENEFIT.t), full = { a0: 0, a1: 40, t0: 0, t1: benTop(Es) };  // the same axes for all beams
+  if (!Es.includes(BEN.of.benbig)) BEN.of.benbig = Es.at(-1);
+  BEN.at.benbig = BEN.view ?? full;
+  BENS.forEach((id, i) => ($(id).parentElement.hidden = i >= Es.length));
+  Es.forEach((E, i) => {  // drawn in pixels of the screen, so that the text keeps its size when the graph gets narrower
+    const id = BENS[i], svg = $(id), W = Math.round(svg.getBoundingClientRect().width) || BEN.W, H = Math.round(Math.min(Math.max(0.711 * W, 290), BEN.H));
+    BEN.at[id] = full; BEN.of[id] = E; BEN.size[id] = { W, H, X0: 54, X1: W - 1, Y0: H - 52, Y1: 8 };
+    svg.parentElement.querySelector("span").textContent = `, ${beamName(E)}`;
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.innerHTML = benDraw(E, full, id);
+  });
+  if ($("benview").open && Es.length) { $("benbig").innerHTML = benDraw(BEN.of.benbig, BEN.at.benbig, "benbig"); benTitle(BEN.of.benbig); }
   benDot();
 }
-function benDraw(Es, v, id) {  // Origin-style frame: box, inward major and minor ticks on all four sides, light grid
-  const { X0, X1, Y0, Y1 } = BEN, one = Es.length === 1, x = a => X0 + (X1 - X0) * (a - v.a0) / (v.a1 - v.a0), y = t => Y0 - (Y0 - Y1) * (t - v.t0) / (v.t1 - v.t0);
+function benDraw(E, v, id) {  // Origin-style frame: box, inward major and minor ticks on all four sides, light grid
+  const { W, H, X0, X1, Y0, Y1 } = BEN.size[id] ?? BEN, big = id === "benbig", fs = big ? 15 : 13, x = a => X0 + (X1 - X0) * (a - v.a0) / (v.a1 - v.a0), y = t => Y0 - (Y0 - Y1) * (t - v.t0) / (v.t1 - v.t0);
   const seq = (lo, hi, d) => { const o = []; for (let k = Math.ceil(lo / d - 1e-9); k * d <= hi + 1e-9 * d; k++) o.push(+(k * d).toFixed(6)); return o; }, minor = d => d / (/^0*[.]?0*2/.test(String(d)) ? 4 : 5);
   const dx = benStep(v.a1 - v.a0), dy = benStep(v.t1 - v.t0), xs = seq(v.a0, v.a1, dx), xm = seq(v.a0, v.a1, minor(dx)), ys = seq(v.t0, v.t1, dy), ym = seq(v.t0, v.t1, minor(dy));
   const has = (l, q) => l.some(k => Math.abs(k - q) < 1e-7), in1 = a => a > v.a0 + 1e-7 && a < v.a1 - 1e-7, in2 = t => t > v.t0 + 1e-7 && t < v.t1 - 1e-7;
   let s = "";
-  if (one) { const url = benImage(Es[0], v); if (url) s += `<image href="${url}" x="${X0}" y="${Y1}" width="${X1 - X0}" height="${Y0 - Y1}" preserveAspectRatio="none"/>`; }
+  { const url = benImage(E, v); if (url) s += `<image href="${url}" x="${X0}" y="${Y1}" width="${X1 - X0}" height="${Y0 - Y1}" preserveAspectRatio="none"/>`; }
   s += `<g stroke="#000" stroke-opacity="0.08" stroke-width="0.6">`;
   xm.filter(a => !has(xs, a)).forEach(a => (s += `<path d="M${x(a)} ${Y0}V${Y1}"/>`));
   ym.filter(t => !has(ys, t)).forEach(t => (s += `<path d="M${X0} ${y(t)}H${X1}"/>`));
@@ -776,45 +781,40 @@ function benDraw(Es, v, id) {  // Origin-style frame: box, inward major and mino
   xs.filter(in1).forEach(a => (s += `<path d="M${x(a)} ${Y0}V${Y1}"/>`));
   ys.filter(in2).forEach(t => (s += `<path d="M${X0} ${y(t)}H${X1}"/>`));
   s += `</g><clipPath id="benclip-${id}"><rect x="${X0}" y="${Y1}" width="${X1 - X0}" height="${Y0 - Y1}"/></clipPath><g stroke="#000" fill="none">`;
-  const curve = E => {  // no line where any lead lowers the maximum
-    const f = benCurve(E); let d = "", pen = false;
-    for (let i = 0; i <= 800; i++) { const a = v.a0 + i * (v.a1 - v.a0) / 800, t = f(a); if (t > 0) d += `${pen ? "L" : "M"}${x(a).toFixed(2)} ${y(t).toFixed(2)}`; pen = t > 0; }
-    return d;
-  };
-  for (const E of Es) s += `<path stroke-width="3.9" stroke-linejoin="round" clip-path="url(#benclip-${id})" d="${curve(E)}"/>`;
+  const f = benCurve(E), equal = benGrid(E).t.some(t => t > 0);  // no line where any lead lowers the maximum
+  let d = "", pen = false;
+  if (equal) for (let i = 0; i <= 800; i++) { const a = v.a0 + i * (v.a1 - v.a0) / 800, t = f(a); if (t > 0) d += `${pen ? "L" : "M"}${x(a).toFixed(2)} ${y(t).toFixed(2)}`; pen = t > 0; }
+  s += `<path stroke-width="3.9" stroke-linejoin="round" clip-path="url(#benclip-${id})" d="${d}"/>`;
   s += `<rect x="${X0}" y="${Y1}" width="${X1 - X0}" height="${Y0 - Y1}" stroke-width="1.5"/><g stroke-width="1.2">`;
   xm.concat(xs).forEach(a => { const L = has(xs, a) ? 7 : 4; s += `<path d="M${x(a)} ${Y0}v${-L}M${x(a)} ${Y1}v${L}"/>`; });
   ym.concat(ys).forEach(t => { const L = has(ys, t) ? 7 : 4; s += `<path d="M${X0} ${y(t)}h${L}M${X1} ${y(t)}h${-L}"/>`; });
-  s += `</g></g><g font-family="Arial, Helvetica, sans-serif" font-size="15" text-anchor="middle">`;
+  s += `</g></g><g font-family="Arial, Helvetica, sans-serif" font-size="${fs}" text-anchor="middle">`;
   xs.forEach(a => (s += `<text x="${x(a)}" y="${Y0 + 20}">${fn(a)}</text>`));
   ys.forEach(t => (s += `<text x="${X0 - 6}" y="${y(t) + 5}" text-anchor="end">${fn(t)}</text>`));
-  for (const E of Es) { const t = benCurve(E)(v.a1); if (t > v.t0 && y(t) > Y1 + 22) s += `<text x="${X1 - 8}" y="${y(t) - 8}" text-anchor="end">${beamName(E)}</text>`; }
-  s += `<text x="${(X0 + X1) / 2}" y="${Y0 + 45}" font-size="16">${tr("water depth in front of the lead (cm)", "Wassertiefe vor dem Blei (cm)")}</text>`;
-  s += `<text transform="translate(16 ${(Y0 + Y1) / 2}) rotate(-90)" font-size="16">${tr("lead thickness (cm)", "Bleidicke (cm)")}</text></g>`;
-  // legend: curve of every beam, colour of the ratio, set-up
-  const D = r => `D<tspan dy="4" font-size="11">max</tspan><tspan dy="-4">${r}</tspan>`, same = benSame();
-  const items = [[`${D(tr(" equal", " gleich"))}`, `<path d="M0 0h22" stroke="#000" stroke-width="3.9"/>`], ...(one ? [[D(tr(" higher with lead", " mit Blei höher")), `<rect y="-5" width="22" height="10" fill="rgb(${benColour(0.47)})"/>`], [D(tr(" lower with lead", " mit Blei niedriger")), `<rect y="-5" width="22" height="10" fill="rgb(${benColour(-0.47)})"/>`]] : []), ...(same ? Es.map(E => [`${D(tr(" ratio", "-Verhältnis"))}${one ? "" : " " + beamName(E)} = <tspan class="benratio" data-e="${E}"></tspan>`, `<circle cx="11" r="4.5" fill="#fff" stroke="#000" stroke-width="1.8"/>`]) : [])], lw = one || !same ? 200 : 275;
-  s += `<g font-family="Arial, Helvetica, sans-serif" font-size="15"><rect x="${X1 - 14 - lw}" y="${Y1 + 14}" width="${lw}" height="${items.length * 21 + 9}" fill="#fff" stroke="#000" stroke-width="0.8"/>`;
-  items.forEach(([t, mark], i) => (s += `<g transform="translate(${X1 - 5 - lw} ${Y1 + 29 + 21 * i})">${mark}<text x="30" y="5">${t}</text></g>`));
+  if (big) s += `<text x="${X0 + 14}" y="${Y1 + 26}" text-anchor="start">${beamName(E)}</text>`;  // the small graphs have it in their heading
+  s += `<text x="${(X0 + X1) / 2}" y="${H - (big ? 11 : 9)}" font-size="${fs + 1}">${tr("water depth in front of the lead (cm)", "Wassertiefe vor dem Blei (cm)")}</text>`;
+  s += `<text transform="translate(${big ? 16 : 14} ${(Y0 + Y1) / 2}) rotate(-90)" font-size="${fs + 1}">${tr("lead thickness (cm)", "Bleidicke (cm)")}</text></g>`;
+  // legend: line, colours of the ratio, set-up; in a narrow graph without "D_max", which stands in the heading
+  const short = !big && W < 440, D = r => (short ? r.trim().replace(/^-/, "") : `D<tspan dy="4" font-size="${fs - 4}">max</tspan><tspan dy="-4">${r}</tspan>`), same = benSame(), row = big ? 21 : 18;
+  const items = [...(equal ? [[D(tr(" equal", " gleich")), `<path d="M0 0h22" stroke="#000" stroke-width="3.9"/>`]] : []), [D(tr(" higher with lead", " mit Blei höher")), `<rect y="-5" width="22" height="10" fill="rgb(${benColour(0.47)})"/>`], [D(tr(" lower with lead", " mit Blei niedriger")), `<rect y="-5" width="22" height="10" fill="rgb(${benColour(-0.47)})"/>`], ...(same ? [[`${D(tr(" ratio", "-Verhältnis"))} = <tspan class="benratio" data-e="${E}"></tspan>`, `<circle cx="11" r="4.5" fill="#fff" stroke="#000" stroke-width="1.8"/>`]] : [])], lw = big ? 200 : short ? tr(136, 152) : tr(178, 192);
+  s += `<g font-family="Arial, Helvetica, sans-serif" font-size="${fs}"><rect x="${X1 - 12 - lw}" y="${Y1 + 12}" width="${lw}" height="${items.length * row + 8}" fill="#fff" stroke="#000" stroke-width="0.8"/>`;
+  items.forEach(([t, mark], i) => (s += `<g transform="translate(${X1 - 3 - lw} ${Y1 + 25 + row * i})">${mark}<text x="30" y="5">${t}</text></g>`));
   s += "</g>";
   // the set-up as a point that can be dragged; beyond the axes it stays on the frame, in grey
   if (same) s += `<circle r="5" stroke="#000" stroke-width="1.8"/><circle class="bendot" r="13" fill="none" pointer-events="all"/>`;
   return s;
 }
-function benTitle(Es) {
-  const one = Es.length === 1;
-  const de = Es.map(E => (typeof E === "number" ? `${E}-MeV` : beamName(E).replace(" ", "-")) + "-"), en = Es.map(beamName), and = (a, w) => (a.length > 1 ? a.slice(0, -1).join(", ") + w + a.at(-1) : a[0]);
-  const tail = tr(`for ${one ? "a " : ""}${and(en, " and ")} photon beam${one ? "" : "s"} in water, field 10 × 10 cm², SSD 100 cm, without contaminant electrons; maximum dose: highest mean over 1 mm of water`, `für ${one ? "einen " : ""}${one ? de[0] : and(de, " und ")}${one ? "Photonenstrahl" : "Photonenstrahlen"} in Wasser, Feld 10 × 10 cm², SSD 100 cm, ohne Kontaminationselektronen; maximale Dosis: höchster Mittelwert über 1 mm Wasser`);
-  heading($("fig-ben"))(one ? tr("Maximum dose behind a layer of lead relative to that behind a gap of the same thickness, as a function of the water depth in front of the lead and the lead thickness, ", "Maximale Dosis hinter einer Bleischicht relativ zu der hinter einem gleich dicken Spalt, in Abhängigkeit von der Wassertiefe vor dem Blei und der Bleidicke, ") + tail
-    : tr("Lead thickness at which the maximum dose behind the lead equals that behind a gap of the same thickness, as a function of the water depth in front of the lead, ", "Bleidicke, bei der die maximale Dosis hinter dem Blei gleich der hinter einem gleich dicken Spalt ist, in Abhängigkeit von der Wassertiefe vor dem Blei, ") + tail);
+function benTitle(E) {
+  heading($("fig-ben"))(tr(`Maximum dose behind a layer of lead relative to that behind a gap of the same thickness, as a function of the water depth in front of the lead and the lead thickness, for a ${beamName(E)} photon beam in water, field 10 × 10 cm², SSD 100 cm, without contaminant electrons; maximum dose: highest mean over 1 mm of water`,
+    `Maximale Dosis hinter einer Bleischicht relativ zu der hinter einem gleich dicken Spalt, in Abhängigkeit von der Wassertiefe vor dem Blei und der Bleidicke, für einen ${beamName(E).replace(" ", "-")}-Photonenstrahl in Wasser, Feld 10 × 10 cm², SSD 100 cm, ohne Kontaminationselektronen; maximale Dosis: höchster Mittelwert über 1 mm Wasser`));
 }
 function benDot() {
-  const { X0, X1, Y0, Y1 } = BEN, [a, t] = S.d, [amax, tmax] = benMax();
+  const [a, t] = S.d, [amax, tmax] = benMax();
   document.querySelectorAll(".benratio").forEach(e => {  // ratio at the point; none outside the calculated range or for another set-up
     e.textContent = a > amax || t > tmax || !benSame() ? "–" : fx(2 ** benRatio(keyOf(parseFloat(e.dataset.e)))(a)(t), 2);
   });
-  for (const id of ["bengraph", "benbig"]) document.querySelectorAll(`#${id} > circle`).forEach(c => {
-    const v = BEN.at[id], p = (a - v.a0) / (v.a1 - v.a0), q = (t - v.t0) / (v.t1 - v.t0), k = z => Math.min(Math.max(z, 0), 1);
+  for (const id of [...BENS, "benbig"]) document.querySelectorAll(`#${id} > circle`).forEach(c => {
+    const { X0, X1, Y0, Y1 } = BEN.size[id] ?? BEN, v = BEN.at[id], p = (a - v.a0) / (v.a1 - v.a0), q = (t - v.t0) / (v.t1 - v.t0), k = z => Math.min(Math.max(z, 0), 1);
     c.setAttribute("cx", X0 + (X1 - X0) * k(p));
     c.setAttribute("cy", Y0 - (Y0 - Y1) * k(q));
     if (!c.classList.contains("bendot")) c.setAttribute("fill", k(p) !== p || k(q) !== q ? "#bbb" : "#fff");
@@ -843,7 +843,7 @@ const benZoom = (f, p = 0.5, q = 0.5) => {  // factor f around the place p, q (0
 };
 let benWait = false;
 const benSoon = () => { if (!benWait) { benWait = true; requestAnimationFrame(() => { benWait = false; benefitGraph(); }); } };
-const benPlace = (svg, ev) => { const r = svg.getBoundingClientRect(), k = BEN.W / r.width, px = (ev.clientX - r.left) * k, py = (ev.clientY - r.top) * k; return { k, px, py, p: (px - BEN.X0) / (BEN.X1 - BEN.X0), q: (BEN.Y0 - py) / (BEN.Y0 - BEN.Y1) }; };
+const benPlace = (svg, ev) => { const g = BEN.size[svg.id] ?? BEN, r = svg.getBoundingClientRect(), k = g.W / r.width, px = (ev.clientX - r.left) * k, py = (ev.clientY - r.top) * k; return { k, px, py, p: (px - g.X0) / (g.X1 - g.X0), q: (g.Y0 - py) / (g.Y0 - g.Y1) }; };
 $("benbig").addEventListener("wheel", ev => {
   const { p, q } = benPlace($("benbig"), ev); if (p < 0 || p > 1 || q < 0 || q > 1) return;
   ev.preventDefault(); benZoom(Math.exp(Math.min(Math.max(ev.deltaY, -60), 60) * (ev.ctrlKey ? 0.012 : 0.004)), p, q);
@@ -851,10 +851,11 @@ $("benbig").addEventListener("wheel", ev => {
 $("benin").addEventListener("click", () => benZoom(0.5)); $("benout").addEventListener("click", () => benZoom(2));
 $("benall").addEventListener("click", () => { const [a1, t1] = benMax(); BEN.view = { a0: 0, a1, t0: 0, t1 }; benefitGraph(); });
 $("benreset").addEventListener("click", () => { BEN.view = null; benefitGraph(); });
-for (const id of ["bengraph", "benbig"]) {
+for (const id of [...BENS, "benbig"]) {
   const svg = $(id);
+  if (id !== "benbig") svg.addEventListener("dblclick", () => benOpen(null, id));  // next to the frame, where a click moves nothing
   svg.addEventListener("pointerdown", ev => {
-    const { X0, X1, Y0, Y1 } = BEN, v = BEN.at[id], { k, px, py, p, q } = benPlace(svg, ev), dot = ev.target.classList.contains("bendot"), big = id === "benbig", set = benSame();
+    const { X0, X1, Y0, Y1 } = BEN.size[id] ?? BEN, v = BEN.at[id], { k, px, py, p, q } = benPlace(svg, ev), dot = ev.target.classList.contains("bendot"), big = id === "benbig", set = benSame();
     if (ev.button || !(set || big) || !(dot || (p >= 0 && p <= 1 && q >= 0 && q <= 1))) return;
     ev.preventDefault();
     svg.setPointerCapture(ev.pointerId);  // on the graph itself, which stays
@@ -864,7 +865,7 @@ for (const id of ["bengraph", "benbig"]) {
     const dx = (dot ? +ev.target.getAttribute("cx") : px) - ev.clientX * k, dy = (dot ? +ev.target.getAttribute("cy") : py) - ev.clientY * k;
     const step = (x, lo, hi, d) => { const n = d < 0.002 ? 1000 : d < 0.02 ? 100 : 20; return Math.round(Math.min(Math.max(x, lo), hi) * n) / n; };  // d: cm per unit of the picture
     // near a line the point goes onto it: the nearest point of the line, lead thickness to 0.001 cm
-    const line = inOrder(S.Es).filter(E => E in BENEFIT.t).flatMap(E => { const f = benCurve(E); return Array.from({ length: 801 }, (_, i) => { const a = +(v.a0 + i * (v.a1 - v.a0) / 800).toFixed(3); return [a, Math.round(f(a) * 1000) / 1000]; }); }).filter(o => o[1] > 0);
+    const f = benCurve(BEN.of[id]), line = Array.from({ length: 801 }, (_, i) => { const a = +(v.a0 + i * (v.a1 - v.a0) / 800).toFixed(3); return [a, Math.round(f(a) * 1000) / 1000]; }).filter(o => o[1] > 0);
     const near = (a, t) => {
       let best = null, d = 6;
       for (const o of line) { const h = Math.hypot((o[0] - a) / da, (o[1] - t) / dt); if (h < d) { d = h; best = o; } }
@@ -888,19 +889,19 @@ for (const id of ["bengraph", "benbig"]) {
     }
     if (!big) {  // a second press at the same place is a double click; the browser reports none here, because the first one has redrawn the graph
       const b = benBefore; benBefore = { t: ev.timeStamp, x: ev.clientX, y: ev.clientY, d: [...S.d] };
-      if (b && ev.timeStamp - b.t < 400 && Math.hypot(ev.clientX - b.x, ev.clientY - b.y) < 6) { benBefore = null; return svg.addEventListener("pointerup", () => benOpen(b.d), { once: true }); }
+      if (b && ev.timeStamp - b.t < 400 && Math.hypot(ev.clientX - b.x, ev.clientY - b.y) < 6) { benBefore = null; return svg.addEventListener("pointerup", () => benOpen(b.d, id), { once: true }); }
     }
     dragging = true;
     listen(place, () => { dragging = false; draw(); });
     if (!dot) place(ev);
   });
 }
-function benOpen(d) {  // the large graph; d: the set-up before the first click, which has moved the point
+function benOpen(d, id) {  // the large version of a graph; d: the set-up before the first click, which has moved the point
   if ($("benview").open) return;
+  BEN.of.benbig = BEN.of[id];
   if (d) { S.d = d; LMAX = Math.max(total(), 0.1); draw(); }
   BEN.view = null; $("benview").showModal(); benefitGraph();
 }
-$("bengraph").addEventListener("dblclick", () => benOpen());  // next to the frame, where a click moves nothing
 $("bensvg").addEventListener("click", () => benSave(new Blob([benFile()], { type: "image/svg+xml" }), "lead-benefit.svg"));
 $("benpng").addEventListener("click", () => {
   const img = new Image();
@@ -912,8 +913,10 @@ $("benpng").addEventListener("click", () => {
   img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(benFile());
 });
 $("benview").querySelector(".close").addEventListener("click", () => $("benview").close());
-$("benlink").addEventListener("click", e => { e.preventDefault(); $("benpop").showModal(); });
+document.querySelectorAll(".benlink").forEach(a => a.addEventListener("click", e => { e.preventDefault(); $("benpop").showModal(); }));
 $("benpop").querySelector(".close").addEventListener("click", () => $("benpop").close());
+$("solvelink").addEventListener("click", e => { e.preventDefault(); $("solvepop").showModal(); });
+$("solvepop").querySelector(".close").addEventListener("click", () => $("solvepop").close());
 $("srclink").addEventListener("click", e => { e.preventDefault(); $("srcpop").showModal(); });
 $("srcpop").querySelector(".close").addEventListener("click", () => $("srcpop").close());
 
@@ -933,21 +936,47 @@ function greyParts() {
     el.querySelectorAll(".t-cont, .plus-cont").forEach(q => (q.style.display = c ? "" : "none"));
   });
 }
-// every part of the integral has one section: hovering one lights up the other, a click on the part leads to its section
-const light = (t, on) => document.querySelectorAll(`#physics .t-${t}, #physics .sec[data-t="${t}"]`).forEach(el => el.classList.toggle("lit", on));
-// hovered / reading: the formula part or section
-let hovered = null, reading = null;
-const relight = () => {
-  document.querySelectorAll("#physics .lit").forEach(el => el.classList.remove("lit"));
-  const el = hovered || reading;
-  if (!el) return;
-  light(el.dataset.t || [...el.classList].find(c => c.startsWith("t-")).slice(2), true);
-  el.classList.add("lit");
-};
-document.querySelectorAll("#physics .t, #physics [data-t]").forEach(el => {
-  el.addEventListener("mouseenter", () => { hovered = el; relight(); });
-  el.addEventListener("mouseleave", () => { hovered = null; relight(); });
-});
+// ---- the two long pop-ups, "Physics" and "Solving algorithm": parts of the integral, bar with the subtopics ----
+// pinned at the top while reading: the bar and the integral below it
+const pinned = d => [...d.querySelectorAll(".toc, .full")].reduce((s, e) => s + e.offsetHeight, 0);
+// height at which a section counts as being read: a little below what is pinned, so that a short section that was clicked is marked and not the next one
+const readLine = d => { const r = d.getBoundingClientRect(), h = pinned(d); return r.top + h + Math.min(0.25 * (r.height - h), 120); };
+const goTo = (d, el) => d.scrollTo({ top: el === d ? 0 : d.scrollTop + el.getBoundingClientRect().top - d.getBoundingClientRect().top - pinned(d) - 8, behavior: "smooth" });
+// every part of the integral belongs to one or more sections. While a section is read, its parts light up in the pinned integral. Hovering a part shows
+// its name (name(kind, part)) and lights up the same part everywhere and the names of its sections in the bar; a click leads to the (next) section on it.
+// Returns a function that sets the section being read
+function linkTerms(d, name) {
+  const kinds = el => el.dataset.t?.split(" ") ?? [[...el.classList].find(c => c.startsWith("t-")).slice(2)];
+  const parts = [...d.querySelectorAll(".t")], secs = [...d.querySelectorAll(".sec[data-t]")], full = d.querySelector(".full"), tip = document.createElement("div");
+  const links = [...d.querySelectorAll(".toc a")].map(a => [a, secs.find(s => `#${s.id}` === a.getAttribute("href"))]);
+  tip.className = "tip"; tip.hidden = true; d.append(tip);
+  let hovered = null, reading = null;
+  const relight = () => {
+    const el = hovered || reading, k = el ? kinds(el) : [], on = q => kinds(q).some(t => k.includes(t));
+    for (const q of parts) q.classList.toggle("lit", on(q) && (!!hovered || !!q.closest(".full, .active")));
+    for (const s of secs) s.classList.toggle("lit", on(s));
+    for (const [a, s] of links) a.classList.toggle("rel", !!hovered && !!s && on(s));
+    full.classList.toggle("focus", !!el);  // the other parts step back
+  };
+  const over = el => { el.addEventListener("mouseenter", () => { hovered = el; relight(); }); el.addEventListener("mouseleave", () => { hovered = null; relight(); }); };
+  parts.forEach(over); if (d.id === "physics") secs.forEach(over);
+  for (const el of parts) {
+    const t = kinds(el)[0];
+    el.addEventListener("mousemove", e => {
+      tip.textContent = name(t, el); tip.hidden = false;
+      tip.style.left = `${Math.min(e.clientX + 14, d.getBoundingClientRect().right - tip.offsetWidth - 8)}px`; tip.style.top = `${el.closest("#solvepop .full") ? full.getBoundingClientRect().bottom + 5 : e.clientY + 18}px`;  // not over the second line of the formula
+    });
+    el.addEventListener("mouseleave", () => (tip.hidden = true));
+    if (!el.closest(".sec[data-t]")) el.addEventListener("click", () => { const l = secs.filter(s => kinds(s).includes(t)); if (l.length) goTo(d, l[(l.indexOf(reading) + 1) % l.length]); });
+  }
+  const row = full.querySelector(".katex-display");
+  return el => {
+    if (el === reading) return;
+    reading = el; relight();
+    const first = row.scrollWidth > row.clientWidth && full.querySelector(".lit");  // on a phone the formula is wider than the screen
+    if (first) row.scrollLeft += first.getBoundingClientRect().left - row.getBoundingClientRect().left - 60;
+  };
+}
 // name of the hovered part of the integral, next to the mouse
 const TERMS = {
   rho: tr("density", "Dichte"), vol: tr("volume integral", "Volumenintegral"), e: tr("integral over the photon energy", "Integral über die Photonenenergie"),
@@ -956,20 +985,31 @@ const TERMS = {
   mu: tr("interaction coefficients", "Wechselwirkungskoeffizienten"), spec: tr("energy spectrum of the secondary electrons", "Energiespektrum der Sekundärelektronen"),
   eps: tr("electron transport", "Elektronentransport"), cont: tr("dose of the contaminant electrons", "Dosis der Kontaminationselektronen"),
 };
-const tip = document.createElement("div"); tip.className = "tip"; tip.hidden = true; $("physics").append(tip);
-document.querySelectorAll("#physics .t").forEach(el => {
-  const t = [...el.classList].find(c => c.startsWith("t-")).slice(2);
-  el.addEventListener("mousemove", e => {
-    tip.textContent = t === "mu" && el.closest('[data-on="kerma"]') ? tr("energy-absorption coefficient", "Energieabsorptionskoeffizient") : TERMS[t];
-    tip.hidden = false;
-    tip.style.left = `${Math.min(e.clientX + 14, $("physics").getBoundingClientRect().right - tip.offsetWidth - 8)}px`; tip.style.top = `${e.clientY + 18}px`;
-  });
-  el.addEventListener("mouseleave", () => (tip.hidden = true));
-});
-document.querySelectorAll("#physics .t").forEach(el => el.addEventListener("click", () => {
-  const d = $("physics"), sec = d.querySelector(`.sec[data-t="${[...el.classList].find(c => c.startsWith("t-")).slice(2)}"]`);
-  d.scrollTo({ top: d.scrollTop + sec.getBoundingClientRect().top - d.querySelector(".full").getBoundingClientRect().height - d.getBoundingClientRect().top - 8, behavior: "smooth" });
-}));
+const SOLVED = {  // the same in "Solving algorithm": what the part is, and where it is calculated
+  rho: tr("density, mass of the slab: section 5", "Dichte, Masse der Schicht: Abschnitt 5"), vol: tr("volume where electrons start: sections 1 and 6", "Volumen, in dem Elektronen starten: Abschnitte 1 und 6"),
+  e: tr("photon energy: section 2", "Photonenenergie: Abschnitt 2"), phi: tr("fluence of the beam: sections 3 and 9", "Fluenz des Strahls: Abschnitte 3 und 9"),
+  phs: tr("fluence of the photons from the phantom: sections 7 and 9", "Fluenz der Photonen aus dem Phantom: Abschnitte 7 und 9"), mu: tr("interaction coefficients: section 3", "Wechselwirkungskoeffizienten: Abschnitt 3"),
+  spec: tr("energies of the released electrons: section 3", "Energien der freigesetzten Elektronen: Abschnitt 3"), h: tr("way of the electrons: sections 1, 4, 5 and 6", "Weg der Elektronen: Abschnitte 1, 4, 5 und 6"),
+  cont: tr("contaminant electrons: section 8", "Kontaminationselektronen: Abschnitt 8"),
+};
+const readNow = linkTerms($("physics"), (t, el) => (t === "mu" && el.closest('[data-on="kerma"]') ? tr("energy-absorption coefficient", "Energieabsorptionskoeffizient") : TERMS[t]));
+const readSolve = linkTerms($("solvepop"), t => SOLVED[t]);
+// bar with the subtopics, as on the Monte Carlo page: the one being read is bold, a click leads to it
+for (const bar of document.querySelectorAll("dialog .toc")) {
+  const d = bar.closest("dialog"), nav = bar.firstElementChild, links = [...nav.children], parts = links.map(a => $(a.getAttribute("href").slice(1))); let last = -1, chosen = -1;  // chosen: clicked, counts where the end of the text keeps it from reaching the top
+  const mark = () => {
+    const y = readLine(d), end = d.scrollTop > 0 && d.scrollTop + d.clientHeight > d.scrollHeight - 4;
+    const k = end ? (chosen < 0 ? parts.length - 1 : chosen) : parts.findLastIndex(p => p.getBoundingClientRect().top < y);
+    links.forEach((a, i) => a.classList.toggle("here", i === k));
+    if (k !== last && k >= 0) nav.scrollLeft = links[k].offsetLeft - nav.offsetLeft - 40;
+    last = k;
+  };
+  links.forEach((a, i) => { a.dataset.name = a.textContent; a.addEventListener("click", e => { e.preventDefault(); chosen = i; goTo(d, parts[i]); mark(); }); });
+  d.addEventListener("scroll", mark);
+  for (const type of ["wheel", "touchmove", "keydown"]) d.addEventListener(type, () => (chosen = -1), { passive: true });
+  // when the pop-up opens or the bar needs another line: the integral is pinned directly below the bar
+  if (typeof ResizeObserver === "function") new ResizeObserver(() => { d.style.setProperty("--bar", `${bar.offsetHeight}px`); mark(); }).observe(bar);
+}
 // search in the explanation: all places are marked, Enter or arrow down goes to the next one, Shift + Enter or arrow up back, Escape ends it
 {
   const d = $("physics"), box = document.createElement("div"); box.className = "find";
@@ -991,7 +1031,7 @@ document.querySelectorAll("#physics .t").forEach(el => el.addEventListener("clic
     clear();
     const q = input.value.trim().toLowerCase();
     if (q.length >= 2) {
-      const walk = document.createTreeWalker(d, NodeFilter.SHOW_TEXT, { acceptNode: n => (n.parentElement.closest(".katex, svg, .fig, .find, .tip, button, script, style") || (n.parentElement.closest("[hidden]") && !n.parentElement.closest(".more")) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+      const walk = document.createTreeWalker(d, NodeFilter.SHOW_TEXT, { acceptNode: n => (n.parentElement.closest(".katex, svg, .fig, .find, .tip, .toc, button, script, style") || (n.parentElement.closest("[hidden]") && !n.parentElement.closest(".more")) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
       const nodes = []; while (walk.nextNode()) nodes.push(walk.currentNode);
       for (let n of nodes) for (let i; (i = n.data.toLowerCase().indexOf(q)) >= 0;) {
         const hit = n.splitText(i), m = document.createElement("mark"); n = hit.splitText(q.length);
@@ -1015,32 +1055,24 @@ document.querySelectorAll("#physics .t").forEach(el => el.addEventListener("clic
   d.addEventListener("close", close);
 }
 // "details": the fuller explanation of a section
-document.querySelectorAll("#physics p.vm a").forEach(a => a.addEventListener("click", e => {
+document.querySelectorAll("#physics p.vm a, #solvepop p.vm a").forEach(a => a.addEventListener("click", e => {
   e.preventDefault();
   const m = a.parentElement.nextElementSibling;
   m.hidden = !m.hidden;
   a.textContent = m.hidden ? tr("details", "Details") : tr("hide details", "Details ausblenden");
+  a.closest("dialog").dispatchEvent(new Event("scroll"));  // the bar marks the section again
 }));
-// in-depth sections: a phrase in the text and its part of the formula light up together
-for (const sec of document.querySelectorAll("#physics .sec")) {
-  const els = [...sec.querySelectorAll(".sy")], key = el => [...el.classList].find(c => c.startsWith("sy-"));
-  for (const el of els) {
-    const same = els.filter(x => key(x) === key(el));
-    el.addEventListener("mouseenter", () => same.forEach(x => x.classList.add("symlit")));
-    el.addEventListener("mouseleave", () => same.forEach(x => x.classList.remove("symlit")));
-  }
+// in-depth sections: a phrase in the text, its part of the formula and its part of a figure light up together
+for (const id of ["physics", "solvepop"]) {
+  let same = [];
+  const light = el => { for (const x of same) x.classList.remove("symlit"); same = el ? [...el.closest(".sec").querySelectorAll(`.${[...el.classList].find(c => c.startsWith("sy-"))}`)] : []; for (const x of same) x.classList.add("symlit"); };
+  $(id).addEventListener("mouseover", e => light(e.target.closest(".sec .sy")));
+  $(id).addEventListener("mouseleave", () => light(null));
 }
-// while scrolling, the explanation in the middle of the visible text below the pinned formula is the one being read
-$("physics").addEventListener("scroll", () => {
-  const d = $("physics"), pin = d.querySelector(".full").getBoundingClientRect().bottom;
-  const mid = (pin + d.getBoundingClientRect().bottom) / 2;
-  reading = null;
-  if (d.scrollTop > 0)
-    for (const li of d.querySelectorAll(".sec[data-t]")) {
-      const r = li.getBoundingClientRect();
-      if (r.top <= mid && r.bottom >= mid) { reading = li; break; }
-    }
-  relight();
+// while scrolling, the parts of the integral light up whose section is being read
+for (const [id, read] of [["physics", readNow], ["solvepop", readSolve]]) $(id).addEventListener("scroll", () => {
+  const d = $(id), y = readLine(d);
+  read(d.scrollTop > 0 ? [...d.querySelectorAll(".sec[data-t]")].find(s => { const r = s.getBoundingClientRect(); return r.top <= y && r.bottom >= y; }) ?? null : null);
 });
 // a pop-up closes with its x or by a click outside of it (pressed and released outside: not after selecting text)
 for (const d of document.querySelectorAll("dialog")) {

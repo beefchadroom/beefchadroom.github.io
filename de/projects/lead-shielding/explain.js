@@ -65,7 +65,7 @@ const layers = (px, y, h) => { let s = "", z = 0; for (const [m, t] of XST) { s 
 // ---- heading above a graph: "Fig. n." and what is plotted, for which set-up, against what; numbered in the order of the page ----
 function heading(host) {
   let p = host.querySelector(".figtitle"), last = null;
-  if (!p) { p = document.createElement("p"); p.className = "figtitle"; p.append(document.createElement("span"), " ", algButton(host.id)); host.prepend(p); }
+  if (!p) { p = document.createElement("p"); p.className = "figtitle"; p.append(document.createElement("span"), ...(ALG[host.id] ? [" ", algButton(host.id)] : [])); host.prepend(p); }
   const no = [...document.querySelectorAll("figure.fig")].indexOf(host) + 1;
   return t => { if (t !== last) p.firstChild.innerHTML = `${tr("Fig.", "Abb.")} ${no}. ${(last = t).replace(/(\d) (MeV|MV|MU|cm)/g, "$1\u00a0$2")}`; };  // animations call it for every picture; a number stays with its unit
 }

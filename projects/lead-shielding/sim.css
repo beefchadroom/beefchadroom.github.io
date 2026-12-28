@@ -6,7 +6,7 @@ input[type=text] { width: 3em; font: inherit; text-align: center; user-select: t
 /* all boxes: one look (square, thin line) */
 input[type=text], .name select, .specs select { appearance: none; -webkit-appearance: none; background: #fff; color: #000; border: 1px solid #9a9a9a; border-radius: 0; padding: 1px 4px; box-shadow: none; }
 .row { display: flex; align-items: center; margin-bottom: 8px; }
-.elabel { position: absolute; left: 4px; top: 2px; font-size: 12px; pointer-events: none; }
+.elabel { position: absolute; left: 7px; top: 4px; font-size: 18px; line-height: 1.2; pointer-events: none; }
 .side { width: 5.5rem; height: var(--barh, 192px); display: flex; align-items: center; gap: 4px; font-size: 13px; }
 .side.left { justify-content: flex-end; padding-right: 6px; box-sizing: border-box; }
 .side.right { padding-left: 6px; box-sizing: border-box; }
@@ -35,15 +35,21 @@ input[type=text], .name select, .specs select { appearance: none; -webkit-appear
 .result .e { display: inline-block; width: 4rem; }
 .result .h { margin-left: 2rem; }
 .ballsym { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #000; vertical-align: middle; margin: 0 1px; }
-.panel { display: flex; gap: 3rem; flex-wrap: wrap; margin: 2rem 5.5rem 0; }
+.panel { display: flex; gap: 2rem 2.2rem; flex-wrap: wrap; margin: 2rem 5.5rem 0; }
 .panel fieldset { border: 0; padding: 0; margin: 0; }
 .panel fieldset { flex: none; }
-.panel .ben { flex: 0 1 630px; min-width: 0; margin-left: auto; }
+/* the graphs of D_max stand next to each other, the last one flush with the right edge of the bar */
+.panel .controls { display: flex; flex-wrap: wrap; gap: 2rem 2.5rem; flex: none; max-width: 100%; }
+.panel .bens { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 1.5rem; flex: 1 1 24rem; min-width: 0; }
+.panel .ben { flex: 1 1 17rem; max-width: 630px; min-width: 0; }
+.panel .ben[hidden] { display: none; }
 .panel .ben svg { display: block; width: 100%; height: auto; overflow: visible; cursor: zoom-in; }
 .bendot, .grab { cursor: move; touch-action: none; }
 .btn { font: inherit; background: #fff; border: 1px solid #9a9a9a; border-radius: 0; cursor: pointer; }
 .panel legend { font-weight: bold; padding: 0; }
-.panel .ben legend { padding: 0 0 .5rem 9.2%; }
+.panel .left { display: grid; grid-template-columns: auto auto; gap: 2rem 2.5rem; align-content: start; flex: none; }
+.panel .solve { grid-column: 1 / -1; display: grid; gap: .6rem; justify-items: start; width: 0; min-width: 100%; font-weight: bold; text-wrap: balance; }
+.panel .ben legend { padding: 0 0 .5rem 54px; }
 .panel label { display: block; }
 .hdim { position: absolute; bottom: 2px; height: 2px; background: #000; }
 .hdim::before, .hdim::after { content: ""; position: absolute; bottom: 0; width: 2px; height: 8px; background: #000; }
@@ -55,7 +61,8 @@ dialog.pop::backdrop { background: rgba(0, 0, 0, 0.35); }
 dialog.pop h2 { margin-top: 0; }
 dialog.pop .close { position: sticky; top: -.9rem; float: right; margin: -.9rem -1.5rem 0 0; z-index: 2; width: 26px; height: 26px; padding: 0; font: 20px/1 sans-serif; background: #fff; border: 1px solid #9a9a9a; border-radius: 0; cursor: pointer; }
 dialog.pop .katex-display { overflow-x: auto; overflow-y: hidden; }
-#physics .t { cursor: pointer; display: inline-block; transition: background .15s, box-shadow .15s; }
+:is(#physics, #solvepop) .t { cursor: pointer; transition: background .15s, box-shadow .15s; }
+:is(#physics, #solvepop) .katex .t { display: inline-block; }
 .find { position: sticky; bottom: -.9rem; z-index: 2; display: flex; justify-content: flex-end; align-items: stretch; margin: 0 -1.5rem -.9rem 0; pointer-events: none; font-size: 14px; }
 .find > * { pointer-events: auto; }
 .find > span { background: #fff; border: 1px solid #9a9a9a; border-right: 0; padding: 3px 8px; }
@@ -66,22 +73,40 @@ dialog.pop .katex-display { overflow-x: auto; overflow-y: hidden; }
 #physics mark { background: #ffe58a; color: inherit; }
 #physics mark.now { background: #ffb21a; }
 .tip { position: fixed; z-index: 3; padding: 2px 7px; background: #fff; border: 1px solid #000; font-size: 14px; white-space: nowrap; pointer-events: none; }
-#physics .lit { background: rgba(255, 210, 60, 0.35); box-shadow: 0 0 0 4px rgba(255, 210, 60, 0.35); }
+:is(#physics, #solvepop) .lit { background: rgba(255, 210, 60, 0.35); box-shadow: 0 0 0 4px rgba(255, 210, 60, 0.35); }
 #physics ul.terms { padding-left: 1.2rem; }
 #physics ul.terms li { margin: 6px 0; }
 #physics .off, #physics .off .katex { color: #b5b5b5; }
-#physics .full { position: sticky; top: -1.5rem; background: #fff; z-index: 1; margin: 0 -6px; padding: .3rem 6px; border-bottom: 1px solid #ddd; }
-#physics .sy { cursor: help; transition: background .15s, box-shadow .15s; }
-#physics .katex .sy { display: inline-block; }
+:is(#physics, #solvepop) .full { position: sticky; top: calc(var(--bar, 0px) - 1.5rem); background: #fff; z-index: 1; margin: 0 -6px; padding: .3rem 6px; border-bottom: 1px solid #ddd; }
+/* "Solving algorithm": integral and sum below each other. The parts of the section being read stay black on a light orange ground, the others step back */
+#solvepop .full { margin: 0 -2rem 1.2rem; padding: .5rem 2rem .6rem; border-bottom: 1px solid #000; font-size: 13.4px; }
+#solvepop .full .katex-display { margin: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+#solvepop .full .katex { transition: color .2s; }
+#solvepop .full.focus .katex { color: #a8a8a8; }
+#solvepop .full .t.lit { color: #000; }
+#solvepop .lit, #solvepop .toc a.rel { background: #ffe2c4; box-shadow: 0 0 0 4px #ffe2c4; }
+#physics .toc a.rel { background: #fff2c4; box-shadow: 0 0 0 4px #fff2c4; }
+#solvepop .symlit { background: #ffe2c4; box-shadow: 0 0 0 2px #ffe2c4; }
+#solvepop .draw > div.symlit { background: none; box-shadow: 0 0 0 7px #fff, 0 0 0 9px #ff7a00; }
+#solvepop .sec[data-t] .t { cursor: default; }
+#solvepop :is(p, li) > :is(.t, .sy) { border-bottom: 1px dotted #888; }
+#solvepop .chip { margin-left: .8rem; font-size: .8em; font-weight: normal; color: #555; }
+#solvepop .role { margin: 0 0 .8rem; }
+:is(#physics, #solvepop) .sy { cursor: help; transition: background .15s, box-shadow .15s; }
+:is(#physics, #solvepop) .katex .sy { display: inline-block; }
 #physics .symlit { background: #cfe6f7; box-shadow: 0 0 0 2px #cfe6f7; }
-#physics .sec { margin: 2.2rem 0; }
-#physics .sec.lit { background: none; box-shadow: none; }
-#physics .sec h3 { display: table; margin: 0 0 .5rem; transition: background .15s, box-shadow .15s; }
+:is(#physics, #solvepop) .sec { margin: 2.2rem 0; }
+:is(#physics, #solvepop) .sec.lit { background: none; box-shadow: none; }
+:is(#physics, #solvepop) .sec h3 { display: table; margin: 0 0 .5rem; transition: background .15s, box-shadow .15s; }
 #physics .sec.lit h3 { background: rgba(255, 210, 60, 0.35); box-shadow: 0 0 0 4px rgba(255, 210, 60, 0.35); }
-#physics .sec h4 { margin: 1.2rem 0 .3rem; }
+:is(#physics, #solvepop) .sec h4 { margin: 1.2rem 0 .3rem; }
 dialog.pop .fig { margin: 1rem 0 .3rem; }
 .figtitle { font-size: 15px; font-weight: bold; line-height: 1.4; margin: 0 0 .7rem; }
-#physics .fig svg, #cmppop .fig svg { display: block; width: 100%; height: auto; }
+#physics .fig svg, #cmppop .fig svg, #solvepop .fig svg, .draw svg { display: block; width: 100%; height: auto; }
+/* "Solving algorithm": pictures side by side, below each other on a phone; a line of text below */
+.draw { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(21rem, 100%), 1fr)); gap: 1rem 2rem; margin: 1rem 0 .5rem; }
+.draw .dt { margin: 0 0 .4rem; font-size: 15px; line-height: 1.35; }
+#solvepop .fig { margin: 1.4rem 0 1.6rem; }
 #cmppop .figctl { flex-wrap: wrap; gap: 2px 16px; }
 .figctl { display: flex; align-items: center; gap: 16px; margin: 4px 0; font-size: 14px; }
 .figctl button { min-width: 4.5em; }
@@ -118,14 +143,40 @@ dialog.pop button.bin { border: none; background: none; padding: 2px; color: #55
 dialog.pop button.bin:hover { color: #000; }
 #fixlo, #fixhi { width: 4em; }
 #mus { display: contents; }
-#physics p.vm { margin: .2rem 0 .8rem; font-size: 14px; }
-#physics p.vm a { color: #555; }
-#physics .more { border-left: 2px solid #ddd; padding-left: 10px; margin-bottom: 1rem; }
+:is(#physics, #solvepop) p.vm { margin: .2rem 0 .8rem; font-size: 14px; }
+:is(#physics, #solvepop) p.vm a { color: #555; }
+:is(#physics, #solvepop) .more { border-left: 2px solid #ddd; padding-left: 10px; margin-bottom: 1rem; }
 
 table.small { border-collapse: collapse; white-space: nowrap; }
 table.small th, table.small td { padding: 2px 12px 2px 0; text-align: center; font-weight: normal; }
 table.small th { border-bottom: 1px solid #000; }
 table.small th:first-child, table.small td:first-child { text-align: left; }
+/* bar with the subtopics at the top of the two long pop-ups, as on the Monte Carlo page; ::after keeps the width of the bold name free */
+dialog.pop .toc { position: sticky; top: -1.5rem; z-index: 1; margin: 0 -2rem; padding: 8px 2.9rem 8px 2rem; background: #fff; border-bottom: 1px solid #000; font-size: 14px; line-height: 1.4; }
+.toc nav { display: flex; flex-wrap: wrap; gap: 1px 1.1rem; scrollbar-width: none; }
+.toc a { color: #555; text-decoration: none; white-space: nowrap; }
+.toc a::after { content: attr(data-name); display: block; height: 0; overflow: hidden; visibility: hidden; font-weight: bold; }
+.toc a:hover, .toc a.here { color: #000; }
+.toc a.here { font-weight: bold; }
+#solvepop ul { margin: .6rem 0; padding-left: 1.2rem; }
+#solvepop li { margin: .35rem 0; }
+#solvepop .wide { overflow-x: auto; margin: .9rem 0 .4rem; }
+#solvepop .cap { margin: 0 0 1rem; font-size: 14px; line-height: 1.4; }
+/* tables of parameters: value, reason and effect of another value */
+table.small.par { width: 100%; min-width: 46rem; font-size: 14px; white-space: normal; }
+table.small.par th, table.small.par td { padding: 5px 16px 5px 0; text-align: left; vertical-align: top; }
+table.small.par tr + tr + tr td { border-top: 1px solid #e4e4e4; }
+table.small.par td:nth-child(1) { width: 17%; }
+table.small.par td:nth-child(2) { width: 27%; }
+table.small.par td:nth-child(4) { width: 20%; }
+table.small.map td:nth-child(1), table.small.map td:nth-child(2) { width: 24%; }
+table.small.map td:nth-child(4) { width: 9%; }
+table.small.err { min-width: 0; }
+table.small.err td:nth-child(1), table.small.err td:nth-child(3) { width: 27%; }
+table.small.err td:nth-child(2) { width: 46%; }
+table.small.two { min-width: 0; }
+table.small.two td:nth-child(1) { width: 30%; }
+table.small.two td:nth-child(2) { width: 70%; }
 
 .panel .grp { margin-top: .35rem; }
 .panel .grp + label, .panel .grp ~ label.sub { margin-left: 1rem; }
@@ -144,4 +195,6 @@ table.small th:first-child, table.small td:first-child { text-align: left; }
 .key svg { display: block; margin-top: 4px; }
 #benbig { display: block; height: auto; overflow: visible; cursor: grab; touch-action: none; }
 .benctl .btn { min-width: 2rem; }
+@media (max-width: 32rem) { .panel .left { grid-template-columns: auto; gap: 3rem; } }
+@media (max-width: 45rem) { .toc nav { flex-wrap: nowrap; overflow-x: auto; } }
 @media (min-width: 75rem) { .panel { flex-wrap: nowrap; } }
