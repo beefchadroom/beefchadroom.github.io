@@ -81,7 +81,8 @@ dialog.pop .katex-display { overflow-x: auto; overflow-y: hidden; }
 #physics .sec h4 { margin: 1.2rem 0 .3rem; }
 dialog.pop .fig { margin: 1rem 0 .3rem; }
 .figtitle { font-size: 15px; font-weight: bold; line-height: 1.4; margin: 0 0 .7rem; }
-#physics .fig svg { display: block; width: 100%; height: auto; }
+#physics .fig svg, #cmppop .fig svg { display: block; width: 100%; height: auto; }
+#cmppop .figctl { flex-wrap: wrap; gap: 2px 16px; }
 .figctl { display: flex; align-items: center; gap: 16px; margin: 4px 0; font-size: 14px; }
 .figctl button { min-width: 4.5em; }
 .figctl input[type=range] { appearance: none; -webkit-appearance: none; flex: 1; max-width: 24rem; height: 16px; margin: 0; background: linear-gradient(#000, #000) center / 100% 1px no-repeat; cursor: pointer; }

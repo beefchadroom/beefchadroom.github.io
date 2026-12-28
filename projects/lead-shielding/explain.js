@@ -361,6 +361,53 @@ function figBeams(host) {
     + legend(f.x(12) - 262, 20, Object.entries(col).map(([k, c]) => [`${BEAMS[k].name}: E₀ = ${fx(BEAMS[k].E0, 1)} MeV, Ē = ${fx(BEAMS[k].mean, 1)} MeV`, "line", c]), 252));
 }
 
+// ---- comparison with Monte Carlo and literature (compare.js), in a pop-up of its own: values above, deviation of this page below ----
+function figCompare(host) {
+  const title = heading(host), pic = canvasHost(host), C = COMPARE, X0 = 62, W = 820, own = tr("this page", "diese Seite");
+  let set = "mc"; const beam = { mc: "15X", mij: 15 };
+  const at = (x, r) => v => { let i = 0; while (i < x.length - 2 && v > x[i + 1]) i++; const u = Math.min(Math.max(Math.log(v / x[i]) / Math.log(x[i + 1] / x[i]), 0), 1); return r[i] + u * (r[i + 1] - r[i]); };  // between calculated depths, in the logarithm
+  const percent = (a, b) => 100 * (a / b - 1), mids = (bin, i) => (bin[i] + bin[i + 1]) / 2;
+  const plots = {  // points: [name, kind, [[x, value, its uncertainty, deviation of this page (%), its uncertainty]]]
+    mc() {
+      const { layers: L, bin, z } = C.mc, q = C.mc[beam.mc], top = Math.max(...q.d, ...q.mc) * 1.05, step = top > 12 ? 5 : 2, k = W / 7;
+      return { x: { a: 8, b: 15, step: 1, minor: 0.2 }, xlab: tr("depth (cm)", "Tiefe (cm)"), y: { a: 0, b: step * Math.ceil(top / step), step, minor: step / 5 }, ylab: "D/Φ (pGy cm²)", head: tr("Dose per photon fluence", "Dosis pro Photonenfluenz"),
+        title: tr(`Depth dose on the central axis of a parallel ${beamName(beam.mc)} photon beam, 10 × 10 cm², in ${layerText(L)}, calculated on this page and with Monte Carlo`, `Tiefendosis auf der Zentralachse eines parallelen ${beamName(beam.mc).replace(" ", "-")}-Photonenstrahls, 10 × 10 cm², in ${layerText(L)}, berechnet auf dieser Seite und mit Monte Carlo`),
+        back: (y, h) => { let a = 0; return L.map(([m, t]) => { const u = Math.max(a, 8), v = Math.min(a += t, 15); return `<rect x="${X0 + (u - 8) * k}" y="${y}" width="${(v - u) * k}" height="${h}" fill="${paint(tint(m))}" fill-opacity="0.6"/>`; }).join(""); },
+        curve: z.map((v, i) => [v, q.d[i]]), points: [[tr("Monte Carlo ± 1 standard deviation", "Monte Carlo ± 1 Standardabw."), "dot", q.mc.map((v, i) => [mids(bin, i), v, v * q.s[i] / 100, percent(q.sol[i], v), q.s[i]])]] };
+    },
+    mij() {
+      const q = C.mij[beam.mij], f = at(q.x, q.r);
+      return { x: { a: 0.003, b: 40, log: true }, xlab: tr("depth behind the lead (mm)", "Tiefe hinter dem Blei (mm)"), y: { a: 0.8, b: 1.3, step: 0.1, minor: 0.02 }, ylab: tr(`relative to ${q.ref} cm depth`, `relativ zu ${q.ref} cm Tiefe`), head: tr("Reading of the ionisation chamber", "Anzeige der Ionisationskammer"),
+        title: tr(`Reading of an ionisation chamber in polystyrene as a function of the depth behind 1.6 mm of lead, for a ${beam.mij} MV photon beam, field 10 × 10 cm², calculated on this page and measured by Mijnheer et al.`, `Anzeige einer Ionisationskammer in Polystyrol in Abhängigkeit von der Tiefe hinter 1,6 mm Blei, für einen ${beam.mij}-MV-Photonenstrahl, Feld 10 × 10 cm², berechnet auf dieser Seite und gemessen von Mijnheer et al.`),
+        curve: q.x.map((v, i) => [10 * v, q.r[i]]), points: [[tr("measured ± 1 %", "gemessen ± 1 %"), "ring", q.lit.map(([v, r]) => [10 * v, r, 0.01 * r, percent(f(v), r), 1])]] };
+    },
+    li() {
+      const q = C.li, f = at(q.x, q.r);
+      return { x: { a: 0, b: 10, step: 1, minor: 0.2 }, xlab: tr("distance in front of the lead (mm)", "Abstand vor dem Blei (mm)"), y: { a: 1, b: 1.8, step: 0.2, minor: 0.05 }, ylab: tr("relative to no lead", "relativ zu ohne Blei"), range: 15, head: tr("Dose in the water in front of the lead", "Dosis im Wasser vor dem Blei"),
+        title: tr("Dose in the water in front of 1 mm of lead relative to water without lead, as a function of the distance from the lead, for a 15 MV photon beam, calculated on this page, with Monte Carlo and by Li et al. with EGS4", "Dosis im Wasser vor 1 mm Blei relativ zu Wasser ohne Blei, in Abhängigkeit vom Abstand zum Blei, für einen 15-MV-Photonenstrahl, berechnet auf dieser Seite, mit Monte Carlo und von Li et al. mit EGS4"),
+        curve: q.x.map((v, i) => [v, q.r[i]]), points: [[tr("Monte Carlo ± 1 standard deviation", "Monte Carlo ± 1 Standardabw."), "dot", q.mc.map((v, i) => [mids(q.bin, i), v, v * q.s[i] / 100, percent(q.sol[i], v), q.s[i]])], [tr("EGS4 (Li et al.)", "EGS4 (Li et al.)"), "ring", q.lit.map(([v, r]) => [v, r, 0, percent(f(v), r), 0])]] };
+    },
+  };
+  const draw = () => {
+    const p = plots[set](), R = p.range ?? 10, f = frame({ x0: X0, y0: 28, w: W, h: 230, x: { ...p.x, none: true }, y: p.y, ylab: p.ylab, back: p.back?.(28, 230) }), g = frame({ x0: X0, y0: 298, w: W, h: 130, x: p.x, y: { a: -R, b: R, step: 5, minor: 1 }, xlab: p.xlab, ylab: tr("deviation (%)", "Abweichung (%)"), back: p.back?.(298, 130) });
+    const marks = (h, lo, hi, v, e) => p.points.map(([, kind, q]) => q.map(o => { const x = h.x(o[0]).toFixed(1), y = w => h.y(Math.min(Math.max(w, lo), hi)).toFixed(1), out = o[v] < lo || o[v] > hi; return (o[e] ? `<path d="M${x} ${y(o[v] - o[e])}V${y(o[v] + o[e])}" stroke="#000"/>` : "") + (out ? "" : `<circle cx="${x}" cy="${y(o[v])}" ${kind === "dot" ? 'r="2.6"' : 'r="3.5" fill="#fff" stroke="#000" stroke-width="1.5"'}/>`); }).join("")).join("");
+    const items = [[own, "line", XC.el], ...p.points.map(([name, kind]) => [name, kind, "#000"])];
+    title(p.title);
+    pic.innerHTML = svg(900, 472, words(472, 16, p.head, "#000", "middle") + words(472, 286, tr("Deviation of this page from the comparison values", "Abweichung dieser Seite von den Vergleichswerten"), "#000", "middle") + f.s + f.line(p.curve, XC.el) + marks(f, p.y.a, p.y.b, 1, 2) + g.s + `<path d="M${X0} ${g.y(0)}h${W}" stroke="${XC.el}" stroke-width="3.1"/>` + marks(g, -R, R, 3, 4) + legend(X0 + W - 244, 38, items, 232));
+    document.querySelectorAll("#cmppop [data-cmp]").forEach(e => (e.hidden = e.dataset.cmp !== set));
+  };
+  const row = (name, list, now, then) => { const box = document.createElement("div"); box.className = "figctl"; for (const [v, text] of list) { const l = document.createElement("label"), i = document.createElement("input"); i.type = "radio"; i.name = name; i.checked = v === now; i.addEventListener("change", () => then(v)); l.append(i, ` ${text}`); box.append(l); } return box; };
+  let beams = row("cmpbeam", [], 0);
+  const show = () => {  // the beams belong to the comparison
+    const list = { mc: ["6X", "10X", "15X"].map(v => [v, beamName(v)]), mij: [[8, "8 MV"], [15, "15 MV"]], li: [] }[set], box = row("cmpbeam", list, beam[set], v => { beam[set] = v; draw(); });
+    beams.replaceWith(box); beams = box; draw();
+  };
+  host.append(row("cmpset", [["mc", "Monte Carlo"], ["mij", tr("measurement (Mijnheer et al. 1988)", "Messung (Mijnheer et al. 1988)")], ["li", tr("EGS4 calculation (Li et al. 1999)", "EGS4-Rechnung (Li et al. 1999)")]], set, v => { set = v; show(); }), beams);
+  show();
+}
+$("cmplink").addEventListener("click", e => { e.preventDefault(); if (!$("fig-cmp").firstChild) figCompare($("fig-cmp")); $("cmppop").showModal(); });
+$("cmppop").querySelector(".close").addEventListener("click", () => $("cmppop").close());
+
 const redraws = [];
 const redraw = () => redraws.forEach(f => f && f());
 function explain() {  // on first opening
