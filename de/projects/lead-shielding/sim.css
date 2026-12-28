@@ -133,7 +133,8 @@ table.small th:first-child, table.small td:first-child { text-align: left; }
 .setup { display: flex; gap: 1rem 2rem; align-items: flex-start; }
 .setup > div:first-child { flex: 0 1 auto; }
 .setup .specs { flex: 1 0 14rem; }
-@media (max-width: 50rem) { .setup { flex-wrap: wrap; } }
+@media (max-width: 50rem) { .setup { flex-wrap: wrap; } .scalerow { flex-wrap: wrap; gap: 8px 24px; } }
+@media (max-width: 24rem) { .scalerow { margin-left: 3rem; } }
 .setup svg { display: block; max-width: 100%; height: auto; }
 .setup .choice label { display: block; cursor: pointer; }
 .setup .choice { margin-bottom: 1rem; }

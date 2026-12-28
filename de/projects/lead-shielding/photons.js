@@ -218,8 +218,8 @@ function localBrem(m) {
   return (LB[m] = PE.map((E, g) => {
     const l = levelXS(m)[g], n = new Float64Array(NP), c = new Float64Array(NP); let low = 0, rest = 0;
     for (const [kind, w0] of [["compton", l.c], ["pair", E > 2 * ME ? l.a / 2 : 0], ["positron", E > 2 * ME ? l.a / 2 : 0], ["photo", M.rho * xsAt(m, "photo", E)]]) if (w0 > 0)
-      for (const [T0, w, ct] of kind === "photo" ? [[E > M.B ? E - M.B : E, 1, 1]] : spectrum(kind === "compton" ? "water" : m, E, kind === "positron" ? "pair" : kind, 16)) {
-        const pos = kind === "positron";
+      for (const [T0, w, c0] of kind === "photo" ? [[E > M.B ? E - M.B : E, 1]] : spectrum(kind === "compton" ? "water" : m, E, kind === "positron" ? "pair" : kind, 16)) {
+        const pos = kind === "positron", ct = kind === "compton" ? c0 : meanCos(kind === "photo" ? kind : "pair", T0);
         if (T0 < 0.05) { if (pos) rest += w0 * w; continue; }
         const F = (pos ? startP : start)(lev(T0)); if (pos) { rest += w0 * w * F.left; for (let q = 0; q < NP; q++) { n[q] += w0 * w * F.fl[q]; c[q] += w0 * w * F.fc[q]; } } low += w0 * w * F.low;
         for (let q = 0; q < NP; q++) if (F.n[q]) { n[q] += w0 * w * F.n[q]; c[q] += w0 * w * F.c[q] * ct; }
@@ -480,10 +480,22 @@ function releaseTable(T, Q) {  // per photon level: Compton electrons as shares 
     }
     return { to: Object.entries(to).map(([l, W]) => [+l, W]), low };
   });
-  return (SE[key] = { compton, split });
+  // photoelectrons and pairs, per interaction and material: shares per electron level, direction to direction, with the start directions of startCos
+  const turned = list => {
+    const to = {}; let low = 0;
+    for (const [kind, T0, w] of list) {
+      if (T0 <= T_MIN) { low += w * T0; continue; }
+      const [a, f] = split(T0), cs = startCos(kind, T0), W = new Float64Array(Q * Q);
+      for (const c of cs) for (let i = 0; i < Q; i++) cone(Q, i, c).forEach((v, j) => (W[i * Q + j] += v * w / cs.length));
+      for (const [l, s] of [[a, f], [a + 1, 1 - f]]) { const M = (to[l] ??= new Float64Array(Q * Q)); for (let i = 0; i < Q * Q; i++) M[i] += s * W[i]; }
+    }
+    return { to: Object.entries(to).map(([l, W]) => [+l, W]), low };
+  };
+  const made = {}, of = m => (made[m] ??= PE.map(E => ({ photo: turned([["photo", E > MAT[m].B ? E - MAT[m].B : E, 1]]), pair: E > 2 * ME ? turned(spectrum(m, E, "pair", 24).map(([T0, w]) => ["pair", T0, w])) : null })));
+  return (SE[key] = { compton, of });
 }
 function scatterElectrons(F, zc, dz, mat, T, Q, put, two) {  // [electrons, positrons]
-  const { compton, split } = releaseTable(T, Q), NK = T.length, N = zc.length, NQ = N * Q, out = [new Float32Array(NK * NQ), two ? new Float32Array(NK * NQ) : null];
+  const { compton, of } = releaseTable(T, Q), NK = T.length, N = zc.length, NQ = N * Q, out = [new Float32Array(NK * NQ), two ? new Float32Array(NK * NQ) : null];
   // per gram in each photon slab
   const per = [], loc = new Float64Array(F.N);
   for (let i = 0; i < F.N; i++) {
@@ -499,14 +511,13 @@ function scatterElectrons(F, zc, dz, mat, T, Q, put, two) {  // [electrons, posi
       const c = levelXS(m)[g].c / M.rho, ph = xsAt(m, "photo", E), pp = xsAt(m, "pair", E);
       loc[i] += any * c * compton[g].low;
       for (const [l, W] of compton[g].to) for (let a = 0; a < Q; a++) { const v = F.phi[o + a] * c; if (v) for (let b = 0; b < Q; b++) S[l * Q + b] += v * W[a * Q + b]; }
-      const straight = (T0, w, S) => {
-        if (T0 <= T_MIN) { loc[i] += any * w * T0; return; }
-        const [a, f] = split(T0);
-        for (let j = 0; j < Q; j++) { const v = F.phi[o + j] * w; S[a * Q + j] += v * f; S[(a + 1) * Q + j] += v * (1 - f); }
+      const other = ({ to, low }, w, A) => {  // A: one array per particle
+        loc[i] += any * w * low * A.length;
+        for (const [l, W] of to) for (let a = 0; a < Q; a++) { const v = F.phi[o + a] * w; if (v) for (let b = 0; b < Q; b++) { const q = v * W[a * Q + b]; for (const s of A) s[l * Q + b] += q; } }
       };
-      if (ph) straight(E > M.B ? E - M.B : E, ph, S);
+      if (ph) other(of(m)[g].photo, ph, [S]);
       if (ph && E > M.B) loc[i] += any * ph * (M.B - (M.fluo ? M.fluo.p * M.fluo.E : 0));  // the rest of the binding energy: Auger electrons, on the spot
-      if (pp && E > 2 * ME) for (const [T0, w] of spectrum(m, E, "pair", 24)) { straight(T0, pp * w, S); straight(T0, pp * w, S2); }
+      if (pp && E > 2 * ME) other(of(m)[g].pair, pp, [S, S2]);
     }
   }
   // onto the electron slabs, linear in depth between photon slabs of the same layer

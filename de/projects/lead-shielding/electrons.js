@@ -403,6 +403,21 @@ function spectrum(m, E, kind, n = 48) {
   return (SPEC[key] = bins.map(([T, w, c]) => [T, w / sum, c]));
 }
 
+// start direction of a released electron or positron: cosines to the direction of the photon, each with the same probability. Compton: fixed by
+// the kinematics (c of spectrum). Photoelectric effect: Sauter 1931 (K shell). Pairs: leading term 1 / (1 - beta cos)^2 (Motz, Olsen, Koch 1969).
+// Every value is the mean of its part of the distribution, so the mean cosine is exact
+const STARTCOS = {}, NCOS = 8;
+function startCos(kind, T) {
+  const q = Math.round(Math.log(Math.max(T, 1e-3)) * 50), key = kind + q;  // steps of 2 % in the energy
+  if (STARTCOS[key]) return STARTCOS[key];
+  const g = Math.exp(q / 50) / ME + 1, b = Math.sqrt(1 - 1 / (g * g)), n = 2000, s = g * (g - 1) * (g - 2) / 2;
+  const p = kind === "photo" ? x => (1 - x * x) / (1 - b * x) ** 4 * (1 + s * (1 - b * x)) : x => 1 / (1 - b * x) ** 2;
+  const x = Array.from({ length: n }, (_, i) => 1 - 2 * ((i + 0.5) / n) ** 2), w = x.map((v, i) => p(v) * (i + 0.5)), all = w.reduce((a, v) => a + v, 0) / NCOS, out = new Float64Array(NCOS);
+  for (let i = 0, k = 0, room = all; i < n; i++) for (let v = w[i]; v > 0;) { const a = k < NCOS - 1 ? Math.min(v, room) : v; out[k] += a * x[i] / all; v -= a; room -= a; if (room <= 0 && k < NCOS - 1) { k++; room = all; } }
+  return (STARTCOS[key] = out);
+}
+const meanCos = (kind, T) => startCos(kind, T).reduce((a, v) => a + v, 0) / NCOS;
+
 // ---- depth dose with electron transport, per incident fluence (MeV cm2/g), cached ----
 // Deterministic transport in depth z, direction mu = cos(angle to the beam) and kinetic energy T.
 // Energy falls in steps T_k -> T_k+1 by the soft (restricted) losses; in each step every electron population first
@@ -625,38 +640,45 @@ function* depthSteps(E, st, ssd, parallel, fine = true, scat) {
     if (late) { const u = nn * late; late0[b] += u; late1[b] += u * z; late2[b] += u * z * z; late3[b] += u * V; late4[b] += u * W; nn -= u; }
     n2[b] += nn; zs2[b] += nn * z; zz2[b] += nn * z * z; xs2[b] += nn * V; cs2[b] += nn * W;
   };
-  // sources: electrons and positrons released by the primary photons with energy T0 in step k (T_k >= T0 > T_k+1)
-  // first move along their start direction to T_k+1 (between the two nearest directions, mean kept), then join
-  const src = [-1, 1].map(() => Array.from({ length: NK }, () => []));  // electrons, positrons
+  // sources: electrons and positrons released by the primary photons with energy T0 in step k (T_k >= T0 > T_k+1) first move along their start
+  // direction to T_k+1 (between the two nearest directions, mean kept), then join. LIST: for every photon energy the interactions per slab and, by
+  // material, particle and level, what one of them releases: direction, number, fraction of the step left, energy lost per fraction
   const level = t => { let lo = 0, hi = NK - 1; while (hi - lo > 1) { const md = (lo + hi) >> 1; if (T[md] >= t) lo = md; else hi = md; } return lo; };
   const field = scat && (yield* scatterSteps(E, st, ssd, parallel, scat, !!fine));
   const inj = scat && scatterElectrons(field, zc, dzA, mat, T, Q, put, two);
-  // a spectrum: electrons of the same slab, direction and level are put together (number, fraction of the step, energy)
-  const mono = typeof E === "number", sum = mono ? null : [-1, 1].map(() => Array.from({ length: NK }, () => null));
-  const add = (sp, k, i, j, nn, f0, eT) => {
-    if (mono) { src[sp][k].push(i, j, nn, f0, eT); return; }
-    const a = (sum[sp][k] ??= new Float64Array(3 * N * Q)), o = 3 * (i * Q + j); a[o] += nn; a[o + 1] += nn * f0; a[o + 2] += nn * f0 * eT;
-  };
-  for (const [E1, share] of scat ? [] : photonsOf(E)) { const E = E1, phi = fluence(E, share); if (!mono) yield; for (let i = 0; i < N; i++) {
-    const m = mat[i];
-    if (!m || (contam && zc[i] > front)) continue;
-    const M = MAT[m], base = phi[i] * M.rho * dzA[i];
-    for (const [kind, mult, sp] of two ? [["compton", 1, 0], ["pair", 1, 0], ["pair", 1, 1], ["photo", 1, 0]] : [["compton", 1, 0], ["pair", 2, 0], ["photo", 1, 0]]) {
-      const tr = tablesRes(m, sp ? 1 : -1), path = steps(m, g, sp ? 1 : -1).s;
-      const muK = M[kind][E];
-      if (!muK || (kind === "pair" && E <= 2 * ME)) continue;
-      for (const [T0, w, c] of spectrum(m, E, kind, mono ? 48 : 24)) {
-        const nn = base * muK * w * mult, k = Math.min(level(T0), NK - 2), T1 = T[k + 1];
-        if (T0 <= T1) { put(i, nn * T0 * collisionFraction(m, T0), 0); if (sec && sp) sec.rest[i] += nn; continue; }
-        const f0 = (onGrid(tr.R, T0) - onGrid(tr.R, T1)) / MAT[m].rho / path[k], eT = (T0 - T1) / f0;
-        let j = 0; while (j < Q - 1 && MU[j + 1] <= c) j++;
-        const f = j < Q - 1 ? Math.min(Math.max((c - MU[j]) / (MU[j + 1] - MU[j]), 0), 1) : 0;
-        add(sp, k, i, j, nn * (1 - f), f0, eT);
-        if (f > 0) add(sp, k, i, j + 1, nn * f, f0, eT);
+  const LIST = [], ofMat = Object.fromEntries(mats.map(m => [m, zc.flatMap((z, i) => (mat[i] === m && !(contam && z > front) ? [i] : []))])), bins = typeof E === "number" ? 48 : 24;
+  for (const [E1, share] of scat ? [] : photonsOf(E)) {
+    const phi = fluence(E1, share), by = {};
+    for (const m of mats) {
+      const M = MAT[m], out = by[m] = [-1, 1].map(() => Array.from({ length: NK }, () => [])); let spot = 0, rest = 0;
+      for (const [kind, sp] of [["compton", 0], ["pair", 0], ["pair", 1], ["photo", 0]]) {
+        const tr = tablesRes(m, sp ? 1 : -1), path = steps(m, g, sp ? 1 : -1).s, muK = M[kind][E1];
+        if (!muK || (kind === "pair" && E1 <= 2 * ME)) continue;
+        for (const [T0, w, c] of spectrum(m, E1, kind, bins)) {
+          const k = Math.min(level(T0), NK - 2), T1 = T[k + 1];
+          if (T0 <= T1) { spot += muK * w * T0 * collisionFraction(m, T0); if (sp) rest += muK * w; continue; }
+          const f0 = (onGrid(tr.R, T0) - onGrid(tr.R, T1)) / M.rho / path[k], eT = (T0 - T1) / f0, cs = kind === "compton" ? [c] : startCos(kind, T0);
+          for (const c of cs) {
+            let j = 0; while (j < Q - 1 && MU[j + 1] <= c) j++;
+            const f = j < Q - 1 ? Math.min(Math.max((c - MU[j]) / (MU[j + 1] - MU[j]), 0), 1) : 0, n = muK * w / cs.length;
+            out[sp][k].push([j, n * (1 - f), f0, eT]); if (f > 0) out[sp][k].push([j + 1, n * f, f0, eT]);
+          }
+        }
       }
+      for (const i of ofMat[m]) { phi[i] *= M.rho * dzA[i]; if (spot) put(i, phi[i] * spot, 0); if (sec) sec.rest[i] += phi[i] * rest; }
     }
-  } }
-  if (!mono) sum.forEach((s, sp) => s.forEach((a, k) => { if (a) for (let o = 0; o < N * Q; o++) if (a[3 * o]) src[sp][k].push((o / Q) | 0, o % Q, a[3 * o], a[3 * o + 1] / a[3 * o], a[3 * o + 2] / a[3 * o + 1]); }));
+    LIST.push([phi, by]);
+    yield;
+  }
+  const SR = [0, 1, 2].map(() => new Float64Array(N * Q));  // one level on the slabs: number, times fraction, times energy
+  const release = (sp, k) => {  // true if there is anything
+    let any = false;
+    for (const [phi, by] of LIST) for (const m of mats) for (const [j, n, f0, eT] of by[m][sp][k]) {
+      if (!any) { any = true; for (const a of SR) a.fill(0); }
+      for (const i of ofMat[m]) { const v = phi[i] * n, o = i * Q + j; SR[0][o] += v; SR[1][o] += v * f0; SR[2][o] += v * f0 * eT; }
+    }
+    return any;
+  };
   // the electrons that positrons knock out, by level: number, times depth, times x^2
   const NQ = N * Q, kn = two ? [0, 1, 2].map(() => new Float32Array(NK * NQ)) : null;
   // positrons first (they knock out electrons, not the other way round), then electrons
@@ -737,13 +759,14 @@ function* depthSteps(E, st, ssd, parallel, fine = true, scat) {
     }
   };
   n2.fill(0);
+  let fresh = false;  // electrons were released in the step before
   for (let k = 0; k < NK - 1; k++) {
     yield;
     const dT = T[k] - T[k + 1];
     // symmetric step (second order): half of the hard events before the move, half after it
     if (k) {
       events(k, k - 1);
-      if (src[sp > 0 ? 1 : 0][k - 1].length) for (let a = 0; a < NQ; a++) if (late0[a]) {
+      if (fresh) for (let a = 0; a < NQ; a++) if (late0[a]) {
         n[a] += late0[a]; zs[a] += late1[a]; zz[a] += late2[a]; xs[a] += late3[a]; cs[a] += late4[a];
         late0[a] = late1[a] = late2[a] = late3[a] = late4[a] = 0;
       }
@@ -781,8 +804,8 @@ function* depthSteps(E, st, ssd, parallel, fine = true, scat) {
       }
     }
     // electrons released in this step: from their energy to T_k+1
-    const sk = src[sp > 0 ? 1 : 0][k];
-    for (let q = 0; q < sk.length; q += 5) { const i = sk[q], j = sk[q + 1]; late = 1 - 2 * sk[q + 3]; move(i, zc[i], j, sk[q + 2], 0, 0, sk[q + 3], k, sk[q + 4], moveWidth(i, j, 0, 0, sk[q + 3], k)); }
+    fresh = release(sp > 0 ? 1 : 0, k);
+    if (fresh) for (let a = 0; a < NQ; a++) { const nn = SR[0][a]; if (nn) { const i = (a / Q) | 0, j = a % Q, f0 = SR[1][a] / nn; late = 1 - 2 * f0; move(i, zc[i], j, nn, 0, 0, f0, k, SR[2][a] / SR[1][a], moveWidth(i, j, 0, 0, f0, k)); } }
     late = 0;
     [n, n2] = [n2, n]; [zs, zs2] = [zs2, zs]; [zz, zz2] = [zz2, zz]; [xs, xs2] = [xs2, xs]; [cs, cs2] = [cs2, cs];
     n2.fill(0);
