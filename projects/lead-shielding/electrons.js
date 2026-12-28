@@ -432,6 +432,9 @@ const GRID = {  // min, grow, max: slab sizes in cm of water; the three agree to
   ultra: { min: 0.004, grow: 0.1, max: 0.05, dirs: 32, ratio: 0.97 },
   fine: { min: 0.008, grow: 0.15, max: 0.08, dirs: 16, ratio: 0.94 },
   coarse: { min: 0.02, grow: 0.25, max: 0.15, dirs: 16, ratio: 0.92 },
+  // fine grid of the contaminant electrons: energy steps of 3 %, because with 6 % one step (1.8 mm in water at 5 MeV) is longer than the first
+  // millimetre, where their dose is highest; the whole dose there was 2, 5 and 8 % too high (6, 10, 15 MV)
+  contam: { min: 0.008, grow: 0.15, max: 0.08, dirs: 16, ratio: 0.97 },
 };
 function slabs(st, g) {
   const edges = [0];
@@ -567,7 +570,7 @@ function* depthSteps(E, st, ssd, parallel, fine = true, scat) {
   // the field as projected onto the phantom surface, the photons taken as already attenuated by the IQM
   const contam = !!scat?.contam, front = contam ? Math.max(ssd - 55.5, 3.6) : 0;
   if (contam) { st = [["aluminium", 0.15], ["air", 1.6], ["aluminium", 0.15], ["air", 1.45], ["aluminium", 0.15], ["air", front - 3.5], ...st]; scat = undefined; }
-  const g = fine === "ultra" ? GRID.ultra : fine === true ? GRID.fine : GRID.coarse, edges = slabs(st, g), N = edges.length - 1;
+  const g = fine === "ultra" ? GRID.ultra : fine === true ? (contam ? GRID.contam : GRID.fine) : GRID.coarse, edges = slabs(st, g), N = edges.length - 1;
   const mat = [], zc = [], dzA = [];
   let top = 0, k = 0;
   for (let i = 0; i < N; i++) {

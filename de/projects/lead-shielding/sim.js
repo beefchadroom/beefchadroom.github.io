@@ -19,7 +19,7 @@ const METHODS = {
 };
 
 // P: depth z in cm, lateral position y as fraction of the bar height (0 top, 1 bottom)
-const S = { beam: 10, phantom: 30, MU: Object.fromEntries(["6X", "10X", "15X", 6, 10, 15].map(E => [E, 100])), spectrum: true, Es: ["15X", "10X"], d: [10, 0.75, 5], mats: ["water", "lead", "water"], primary: true, head: true, contam: true, scatter: true, secondary: true, electrons: true, gradient: false, P: { z: 13.05, y: 0.5, fixed: true, at: {} } };  // P.fixed: P stays at the dose maximum behind the lead (at: per energy) until it is moved
+const S = { beam: 10, phantom: 30, MU: Object.fromEntries(["6X", "10X", "15X", 6, 10, 15].map(E => [E, 100])), spectrum: true, Es: ["15X", "10X"], d: [10, 0.75, 5], mats: ["water", "lead", "water"], primary: true, head: true, contam: false, scatter: true, secondary: true, electrons: true, gradient: false, P: { z: 13.05, y: 0.5, fixed: true, at: {} } };  // P.fixed: P stays at the dose maximum behind the lead (at: per energy) until it is moved
 let LMAX = 18, YMAX = 30, dragging = false, moving = false, hover = null; // drawn length: total thickness, frozen while dragging
 
 const $ = id => document.getElementById(id);
