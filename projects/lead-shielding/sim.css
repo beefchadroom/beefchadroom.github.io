@@ -63,6 +63,11 @@ dialog.pop .close { position: sticky; top: -.9rem; float: right; margin: -.9rem 
 dialog.pop .katex-display { overflow-x: auto; overflow-y: hidden; }
 :is(#physics, #solvepop) .t { cursor: pointer; transition: background .15s, box-shadow .15s; }
 :is(#physics, #solvepop) .katex .t { display: inline-block; }
+/* boxes of the typesetting lie over denominators, roots and the lower line of the integral and would take the mouse */
+:is(#physics, #solvepop) :is(.vlist-r + .vlist-r, .hide-tail, .full .katex *) { pointer-events: none; }
+:is(#physics, #solvepop) .full .katex .t { pointer-events: auto; }
+:is(#physics, #solvepop) [data-s] { cursor: help; }
+:is(#physics, #solvepop) .t [data-s] { cursor: inherit; }
 .find { position: sticky; bottom: -.9rem; z-index: 2; display: flex; justify-content: flex-end; align-items: stretch; margin: 0 -1.5rem -.9rem 0; pointer-events: none; font-size: 14px; }
 .find > * { pointer-events: auto; }
 .find > span { background: #fff; border: 1px solid #9a9a9a; border-right: 0; padding: 3px 8px; }
@@ -72,7 +77,7 @@ dialog.pop .katex-display { overflow-x: auto; overflow-y: hidden; }
 .find [hidden] { display: none; }
 #physics mark { background: #ffe58a; color: inherit; }
 #physics mark.now { background: #ffb21a; }
-.tip { position: fixed; z-index: 3; padding: 2px 7px; background: #fff; border: 1px solid #000; font-size: 14px; white-space: nowrap; pointer-events: none; }
+.tip { position: fixed; z-index: 3; box-sizing: border-box; width: max-content; max-width: min(27rem, calc(100vw - 5rem)); padding: 2px 7px; background: #fff; border: 1px solid #000; font-size: 14px; line-height: 1.35; pointer-events: none; }
 :is(#physics, #solvepop) .lit { background: rgba(255, 210, 60, 0.35); box-shadow: 0 0 0 4px rgba(255, 210, 60, 0.35); }
 #physics ul.terms { padding-left: 1.2rem; }
 #physics ul.terms li { margin: 6px 0; }

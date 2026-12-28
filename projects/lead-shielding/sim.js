@@ -960,15 +960,16 @@ function linkTerms(d, name) {
   };
   const over = el => { el.addEventListener("mouseenter", () => { hovered = el; relight(); }); el.addEventListener("mouseleave", () => { hovered = null; relight(); }); };
   parts.forEach(over); if (d.id === "physics") secs.forEach(over);
-  for (const el of parts) {
-    const t = kinds(el)[0];
-    el.addEventListener("mousemove", e => {
-      tip.textContent = name(t, el); tip.hidden = false;
-      tip.style.left = `${Math.min(e.clientX + 14, d.getBoundingClientRect().right - tip.offsetWidth - 8)}px`; tip.style.top = `${el.closest("#solvepop .full") ? full.getBoundingClientRect().bottom + 5 : e.clientY + 18}px`;  // not over the second line of the formula
-    });
-    el.addEventListener("mouseleave", () => (tip.hidden = true));
-    if (!el.closest(".sec[data-t]")) el.addEventListener("click", () => { const l = secs.filter(s => kinds(s).includes(t)); if (l.length) goTo(d, l[(l.indexOf(reading) + 1) % l.length]); });
-  }
+  for (const el of parts) if (!el.closest(".sec[data-t]")) el.addEventListener("click", () => { const t = kinds(el)[0], l = secs.filter(s => kinds(s).includes(t)); if (l.length) goTo(d, l[(l.indexOf(reading) + 1) % l.length]); });
+  // at the mouse: in the integral at the top the name of its part, elsewhere the name of the symbol (SYMBOLS: i18n/symbols.mjs) or of the part a phrase belongs to
+  d.addEventListener("mousemove", e => {
+    const el = e.target.closest(".t"), top = el?.closest(".full, .active"), sym = top ? null : e.target.closest("[data-s]"), text = sym ? SYMBOLS[sym.dataset.s] : el ? name(kinds(el)[0], el) : "";
+    tip.hidden = !text; if (!text) return;
+    tip.innerHTML = text;
+    const r = d.getBoundingClientRect(), y = top?.closest("#solvepop") ? full.getBoundingClientRect().bottom + 5 : e.clientY + 18;  // not over the second line of the formula
+    tip.style.left = `${Math.max(Math.min(e.clientX + 14, r.right - tip.offsetWidth - 8), r.left + 8)}px`; tip.style.top = `${y + tip.offsetHeight > innerHeight - 4 ? e.clientY - tip.offsetHeight - 10 : y}px`;
+  });
+  for (const type of ["mouseleave", "scroll"]) d.addEventListener(type, () => (tip.hidden = true));
   const row = full.querySelector(".katex-display");
   return el => {
     if (el === reading) return;
