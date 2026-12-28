@@ -1,5 +1,25 @@
 // Electron transport: released electrons and positrons slow down continuously (CSDA) while multiple scattering turns
 // them, and deposit their collision energy along the way. Stopping power from the Bethe formula with the density effect.
+//
+// Numerical parameters of the whole algorithm, standard values. Meaning, reason and effect of each: pop-up "Solving algorithm" and docs/algorithm.md. The page can
+// calculate with other values (tune.js); its workers then get them as TUNED (dd-worker.js). Slabs in cm of water: first one at a face, growth per distance, thickest
+const STANDARD = {
+  primMin: 0.004, primGrow: 0.1, primMax: 0.05, primDirs: 32, primRatio: 0.97,  // electrons of the primary photons, finest grid: slabs, directions, T_k+1 / T_k
+  otherMin: 0.008, otherGrow: 0.15, otherMax: 0.08, otherRatio: 0.94,  // electrons of all other photons; their directions are those of the photons (photonDirs)
+  // contaminant electrons: energy steps of 3 %, because with 6 % one step (1.8 mm in water at 5 MeV) is longer than the first millimetre, where their dose is highest;
+  // the whole dose there was 2, 5 and 8 % too high (6, 10, 15 MV)
+  contamMin: 0.008, contamGrow: 0.15, contamMax: 0.08, contamDirs: 16, contamRatio: 0.97,
+  lowest: 0.01,  // lowest electron energy (MeV)
+  energies: 15,  // photon energies of a spectrum up to 12.5 MeV
+  intervals: 24, startAngles: 8,  // released electrons: energy intervals (a single photon energy: twice as many), angles of photoelectrons and pairs
+  limit: 0.05, collisions: 6, bremsstrahlung: 6,  // losses above this share of T are single events, in so many classes (collisions of positrons: 1.5 times as many)
+  cut: 1,  // 1 - cos of the angle between diffusion and jumps, in units of half the most forward direction bin
+  terms: 10, points: 2, smooth: 2, widths: 28,  // series of the matrix exponential, starting points per cell, passes of the smoothing, classes of lateral width
+  photonMin: 0.03, photonGrow: 0.25, photonMax: 0.5, photonRatio: 0.88, photonLowest: 0.03, photonDirs: 16,  // photons: slabs, energy levels (lowest in MeV), directions
+  firstAngles: 24, nextAngles: 40, bremAngles: 3, annihilationAngles: 24,  // angles of the first scattering per photon energy (a single one: twice as many), of the next ones, of new photons
+  seriesEnd: 0.001, gaussians: 3, comptonIntervals: 32, pairIntervals: 24,  // last order relative to the second, lateral shape, electron energies per photon level
+};
+const PAR = { ...STANDARD, ...(typeof TUNED === "object" ? TUNED : null) };
 const ME = 0.51099895, RE = 2.8179403262e-13, NA = 6.02214076e23, ALPHA = 1 / 137.035999084;
 
 // collision stopping power of electrons, MeV cm2/g (Bethe, ICRU 37 form, Sternheimer density effect)
@@ -31,12 +51,25 @@ const BEAMW = {};
 function photonsOf(E) {
   if (typeof E === "number") return [[E, 1]];
   const [k, f] = E.split("@"), B = BEAMS[k];
+  if (PAR.energies !== STANDARD.energies) return (BEAMW[PAR.energies + "|" + E] ??= otherEnergies(B, f, PAR.energies));
   if (f === undefined) return B.w;
-  return (BEAMW[E] ??= (() => {
-    const at = w => { const a = B.head.at; let i = 0; while (i < a.length - 2 && w > a[i + 1]) i++; const t = Math.min((w - a[i]) / (a[i + 1] - a[i]), 1); return B.head.s[i].map((v, q) => v + t * (B.head.s[i + 1][q] - v)); };
-    const h = at(parseFloat(f)), h0 = at(10), only = f.endsWith("-");
-    return B.head.E.map((e, q) => [e, h[q] + (only ? 0 : (B.w.find(p => p[0] === e)?.[1] ?? 0) - h0[q])]).filter(p => p[1] > 1e-5);
-  })());
+  return (BEAMW[E] ??= headAt(B, f));
+}
+const headAt = (B, f) => {
+  const at = w => { const a = B.head.at; let i = 0; while (i < a.length - 2 && w > a[i + 1]) i++; const t = Math.min((w - a[i]) / (a[i + 1] - a[i]), 1); return B.head.s[i].map((v, q) => v + t * (B.head.s[i + 1][q] - v)); };
+  const h = at(parseFloat(f)), h0 = at(10), only = f.endsWith("-");
+  return B.head.E.map((e, q) => [e, h[q] + (only ? 0 : (B.w.find(p => p[0] === e)?.[1] ?? 0) - h0[q])]).filter(p => p[1] > 1e-5);
+};
+// n photon energies instead of the standard ones: places evenly by index in the standard list from 0.2 to 12.5 MeV. The spectrum (curve) is divided between them, every
+// photon between its two neighbours, number and energy kept; what another field width changes is taken over from the standard energies in the same way
+const placesOf = (B, n) => Array.from({ length: n }, (_, i) => { const x = i * (STANDARD.energies - 1) / (n - 1), q = Math.min(x | 0, STANDARD.energies - 2); return +(B.head.E[q] + (x - q) * (B.head.E[q + 1] - B.head.E[q])).toFixed(5); });
+function otherEnergies(B, f, n) {
+  const E = placesOf(B, n), w = E.map(() => 0), c = B.curve, only = f?.endsWith("-");
+  const add = (e, v) => { let i = 0; while (i < n - 2 && e > E[i + 1]) i++; const u = Math.min(Math.max((e - E[i]) / (E[i + 1] - E[i]), 0), 1); w[i] += v * (1 - u); w[i + 1] += v * u; };
+  if (!only) { const part = c.map(([e, v], i) => v * ((c[i + 1] ?? c[i])[0] - (c[i - 1] ?? c[i])[0])), all = part.reduce((a, v) => a + v, 0); c.forEach(([e], i) => add(e, part[i] / all)); }
+  if (f !== undefined) for (const [e, v] of headAt(B, f)) add(e, v - (only ? 0 : B.w.find(p => p[0] === e)?.[1] ?? 0));
+  E.forEach(coefficients);
+  return E.map((e, i) => [e, w[i]]).filter(p => p[1] > 1e-5);
 }
 const sTot = (m, T) => sCol(m, T) + sRad(m, T);
 
@@ -45,7 +78,7 @@ const sTot = (m, T) => sCol(m, T) + sRad(m, T);
 // G_l = n int (1 - P_l(cos theta)) dsigma/dOmega dOmega. After a path s the Legendre moments of the angular
 // distribution are <P_l> = exp(-G_l s) (Goudsmit-Saunderson); checked against single-collision paths (calc/).
 const ZOF = { H: 1, C: 6, N: 7, O: 8, Al: 13, Ar: 18, Pb: 82 }, AOF = { H: 1.008, C: 12.011, N: 14.007, O: 15.999, Al: 26.982, Ar: 39.948, Pb: 207.2 };
-const T_MIN = 0.01, T_MAX = 20;
+const T_MIN = PAR.lowest, T_MAX = 20;
 const LT = 80, LSTEPT = Math.log(T_MAX / T_MIN) / LT;  // log grid in T for the G_l tables
 // Mott scattering on a point nucleus: ratio to Rutherford, from the partial wave series of the Dirac equation (Mott 1929;
 // form of Sherman 1956). sign -1: electron, +1: positron. The series is summed after multiplying it three times by
@@ -149,9 +182,9 @@ function gaussLegendre(n) {
 // soft collisions (u < u_c) as angular diffusion with their own G_1 (Fokker-Planck, Morel's positive scheme on the
 // Gauss-Legendre directions, exact for the mean cosine); hard collisions (u > u_c) as jumps between the direction
 // bins, from the cross section itself with the azimuth integrated. Rows sum to zero, off-diagonals are >= 0.
-const UC = 1;  // u_c in units of the width of the most forward bin
-function rateMatrix(m, T, n, s) {
-  const { x, w } = gaussLegendre(n), A = new Float64Array(n * n), uc = UC * w[n - 1] / 2;
+const UC = PAR.cut;  // u_c in units of half the width of the most forward bin
+function rateMatrix(m, T, n, s, cut = UC) {
+  const { x, w } = gaussLegendre(n), A = new Float64Array(n * n), uc = cut * w[n - 1] / 2;
   const edge = new Float64Array(n + 1); edge[0] = -1;
   for (let j = 0; j < n; j++) edge[j + 1] = edge[j] + w[j];
   edge[n] = 1;
@@ -231,7 +264,7 @@ function expm(A, s, n) {
   const q = Math.max(0, Math.ceil(Math.log2(norm * s / 0.5))), h = s / 2 ** q;
   let K = new Float64Array(n * n), term = new Float64Array(n * n), tmp = new Float64Array(n * n);
   for (let i = 0; i < n; i++) { K[i * n + i] = 1; term[i * n + i] = 1; }
-  for (let p = 1; p <= 10; p++) {  // term = term A h / p
+  for (let p = 1; p <= PAR.terms; p++) {  // term = term A h / p
     tmp.fill(0);
     for (let i = 0; i < n; i++) for (let k = 0; k < n; k++) { const t = term[i * n + k]; if (t) for (let j = 0; j < n; j++) tmp[i * n + j] += t * A[k * n + j]; }
     for (let x = 0; x < n * n; x++) { term[x] = tmp[x] * h / p; K[x] += term[x]; }
@@ -305,7 +338,7 @@ function bremShape(m, T, k) {
 }
 // photons above EC T are single events (hard bremsstrahlung): NB bins of k / T, each with its share of S_rad and
 // its mean k / T; soft: the share below
-const NB = 6, HB = {};
+const NB = PAR.bremsstrahlung, HB = {};
 function bremBins(m, T) {
   const n = 60, bins = Array.from({ length: NB }, () => [0, 0]); let soft = 0, all = 0;
   for (let i = 0; i < n; i++) {
@@ -406,14 +439,14 @@ function spectrum(m, E, kind, n = 48) {
 // start direction of a released electron or positron: cosines to the direction of the photon, each with the same probability. Compton: fixed by
 // the kinematics (c of spectrum). Photoelectric effect: Sauter 1931 (K shell). Pairs: leading term 1 / (1 - beta cos)^2 (Motz, Olsen, Koch 1969).
 // Every value is the mean of its part of the distribution, so the mean cosine is exact
-const STARTCOS = {}, NCOS = 8;
-function startCos(kind, T) {
-  const q = Math.round(Math.log(Math.max(T, 1e-3)) * 50), key = kind + q;  // steps of 2 % in the energy
+const STARTCOS = {}, NCOS = PAR.startAngles;
+function startCos(kind, T, parts = NCOS) {
+  const q = Math.round(Math.log(Math.max(T, 1e-3)) * 50), key = kind + q + "|" + parts;  // steps of 2 % in the energy
   if (STARTCOS[key]) return STARTCOS[key];
   const g = Math.exp(q / 50) / ME + 1, b = Math.sqrt(1 - 1 / (g * g)), n = 2000, s = g * (g - 1) * (g - 2) / 2;
   const p = kind === "photo" ? x => (1 - x * x) / (1 - b * x) ** 4 * (1 + s * (1 - b * x)) : x => 1 / (1 - b * x) ** 2;
-  const x = Array.from({ length: n }, (_, i) => 1 - 2 * ((i + 0.5) / n) ** 2), w = x.map((v, i) => p(v) * (i + 0.5)), all = w.reduce((a, v) => a + v, 0) / NCOS, out = new Float64Array(NCOS);
-  for (let i = 0, k = 0, room = all; i < n; i++) for (let v = w[i]; v > 0;) { const a = k < NCOS - 1 ? Math.min(v, room) : v; out[k] += a * x[i] / all; v -= a; room -= a; if (room <= 0 && k < NCOS - 1) { k++; room = all; } }
+  const x = Array.from({ length: n }, (_, i) => 1 - 2 * ((i + 0.5) / n) ** 2), w = x.map((v, i) => p(v) * (i + 0.5)), all = w.reduce((a, v) => a + v, 0) / parts, out = new Float64Array(parts);
+  for (let i = 0, k = 0, room = all; i < n; i++) for (let v = w[i]; v > 0;) { const a = k < parts - 1 ? Math.min(v, room) : v; out[k] += a * x[i] / all; v -= a; room -= a; if (room <= 0 && k < parts - 1) { k++; room = all; } }
   return (STARTCOS[key] = out);
 }
 const meanCos = (kind, T) => startCos(kind, T).reduce((a, v) => a + v, 0) / NCOS;
@@ -426,15 +459,15 @@ const meanCos = (kind, T) => startCos(kind, T).reduce((a, v) => a + v, 0) / NCOS
 // part on the way; then a share has a hard collision and continues as primary and delta electron at lower levels.
 // Each population keeps the mean and spread of its depth inside the slab, so the slab grid smears little.
 const DD = {};
+let ALGO = "";  // results of a changed algorithm are kept apart from the standard ones: its parameters (tune.js)
+const ddKey = (...job) => ALGO + JSON.stringify(job);  // E, st, ssd, parallel, fine, scat
 // slabs thin at every face (surface, material boundaries) where electrons build up or leave a layer, growing linearly
 // with the distance to the nearest face; dirs: number of directions, ratio: T_k+1 / T_k
 const GRID = {  // min, grow, max: slab sizes in cm of water; the three agree to 0.5 % rms (10 / 3 / 5 cm water / lead / water)
-  ultra: { min: 0.004, grow: 0.1, max: 0.05, dirs: 32, ratio: 0.97 },
-  fine: { min: 0.008, grow: 0.15, max: 0.08, dirs: 16, ratio: 0.94 },
-  coarse: { min: 0.02, grow: 0.25, max: 0.15, dirs: 16, ratio: 0.92 },
-  // fine grid of the contaminant electrons: energy steps of 3 %, because with 6 % one step (1.8 mm in water at 5 MeV) is longer than the first
-  // millimetre, where their dose is highest; the whole dose there was 2, 5 and 8 % too high (6, 10, 15 MV)
-  contam: { min: 0.008, grow: 0.15, max: 0.08, dirs: 16, ratio: 0.97 },
+  ultra: { min: PAR.primMin, grow: PAR.primGrow, max: PAR.primMax, dirs: PAR.primDirs, ratio: PAR.primRatio },
+  fine: { min: PAR.otherMin, grow: PAR.otherGrow, max: PAR.otherMax, dirs: PAR.photonDirs, ratio: PAR.otherRatio },
+  coarse: { min: 0.02, grow: 0.25, max: 0.15, dirs: PAR.photonDirs, ratio: 0.92 },  // first result on the page, and the run that records the bremsstrahlung
+  contam: { min: PAR.contamMin, grow: PAR.contamGrow, max: PAR.contamMax, dirs: PAR.contamDirs, ratio: PAR.contamRatio },
 };
 function slabs(st, g) {
   const edges = [0];
@@ -512,9 +545,9 @@ function cone(n, i, ct) {
 // each bin with its share of the cross section
 // and its mean eps; both products (primary T (1 - eps), delta T eps) split between the two nearest levels (mean
 // energy kept) and turned by the angles of the kinematics
-const EC = 0.05, HARD = {};
+const EC = PAR.limit, HARD = {};
 function hard(g, sp = -1) {  // Moller up to 1/2 for electrons, Bhabha up to 1 for positrons
-  const key = g.ratio + "|" + g.dirs + "|" + sp, EX = sp > 0 ? 1 : 0.5, diff = sp > 0 ? bhabhaDiff : mollerDiff, NE = sp > 0 ? 9 : 6;
+  const key = g.ratio + "|" + g.dirs + "|" + sp, EX = sp > 0 ? 1 : 0.5, diff = sp > 0 ? bhabhaDiff : mollerDiff, NE = sp > 0 ? Math.round(1.5 * PAR.collisions) : PAR.collisions;
   if (HARD[key]) return HARD[key];
   const T = ladder(g), NK = T.length, Q = g.dirs, out = [];
   const lev = t => { let lo = 0, hi = NK - 1; while (hi - lo > 1) { const md = (lo + hi) >> 1; if (T[md] >= t) lo = md; else hi = md; } return lo; };
@@ -563,7 +596,7 @@ function transfer(sm, m, g, k) {
 const runAll = it => { let r; while (!(r = it.next()).done); return r.value; };
 const depthDose = (E, st, ssd, parallel, fine = true, scat) => runAll(depthSteps(E, st, ssd, parallel, fine, scat));
 function* depthSteps(E, st, ssd, parallel, fine = true, scat) {
-  const key = JSON.stringify([E, st, ssd, parallel, fine, scat]);
+  const key = ddKey(E, st, ssd, parallel, fine, scat);
   if (DD[key]) return DD[key];
   if (Object.keys(DD).length > 300) for (const k in DD) delete DD[k];
   // scat.contam: electrons released in front of the phantom, in the IQM (plates 55.5 to 59 cm from the source) and in the air behind it;
@@ -649,7 +682,7 @@ function* depthSteps(E, st, ssd, parallel, fine = true, scat) {
   const level = t => { let lo = 0, hi = NK - 1; while (hi - lo > 1) { const md = (lo + hi) >> 1; if (T[md] >= t) lo = md; else hi = md; } return lo; };
   const field = scat && (yield* scatterSteps(E, st, ssd, parallel, scat, !!fine));
   const inj = scat && scatterElectrons(field, zc, dzA, mat, T, Q, put, two);
-  const LIST = [], ofMat = Object.fromEntries(mats.map(m => [m, zc.flatMap((z, i) => (mat[i] === m && !(contam && z > front) ? [i] : []))])), bins = typeof E === "number" ? 48 : 24;
+  const LIST = [], ofMat = Object.fromEntries(mats.map(m => [m, zc.flatMap((z, i) => (mat[i] === m && !(contam && z > front) ? [i] : []))])), bins = PAR.intervals * (typeof E === "number" ? 2 : 1);
   for (const [E1, share] of scat ? [] : photonsOf(E)) {
     const phi = fluence(E1, share), by = {};
     for (const m of mats) {
@@ -762,6 +795,7 @@ function* depthSteps(E, st, ssd, parallel, fine = true, scat) {
     }
   };
   n2.fill(0);
+  const halves = PAR.points > 1;
   let fresh = false;  // electrons were released in the step before
   for (let k = 0; k < NK - 1; k++) {
     yield;
@@ -802,7 +836,7 @@ function* depthSteps(E, st, ssd, parallel, fine = true, scat) {
         if (!(nn > 0)) continue;
         const z = zs[o + j] / nn, sg = Math.min(Math.sqrt(Math.max(zz[o + j] / nn - z * z, 0)), z - e0, e1 - z), X = xs[o + j] / nn, C = cs[o + j] / nn;
         const x = moveWidth(i, j, X, C, 1, k);
-        if (sg > 1e-9) { move(i, z - sg, j, nn / 2, X, C, 1, k, dT, x); move(i, z + sg, j, nn / 2, X, C, 1, k, dT, x); }
+        if (halves && sg > 1e-9) { move(i, z - sg, j, nn / 2, X, C, 1, k, dT, x); move(i, z + sg, j, nn / 2, X, C, 1, k, dT, x); }
         else move(i, z, j, nn, X, C, 1, k, dT, x);
       }
     }
@@ -819,7 +853,8 @@ function* depthSteps(E, st, ssd, parallel, fine = true, scat) {
   if (sec && sp > 0) for (let a = 0; a < N * Q; a++) sec.rest[(a / Q) | 0] += n[a];
   for (let a = 0; a < N * Q; a++) if (n[a] > 0 && mat[(a / Q) | 0]) put((a / Q) | 0, n[a] * T[NK - 1] * collisionFraction(mat[(a / Q) | 0], T_MIN), xs[a] / n[a]);
   }
-  const D = evenOut(evenOut(Array.from(dep, (e, i) => (mat[i] ? e * inv[i] / (MAT[mat[i]].rho * dzA[i]) : NaN)), edges, mat), edges, mat);
+  let D = Array.from(dep, (e, i) => (mat[i] ? e * inv[i] / (MAT[mat[i]].rho * dzA[i]) : NaN));
+  for (let q = 0; q < PAR.smooth; q++) D = evenOut(D, edges, mat);
   // per slab: share of the deposit in each lateral-width bin, and the widest bin used
   const share = new Float64Array(N * NS), wide = new Float64Array(N);
   for (let j = 0; j < N; j++) for (let b = 0; b < NS; b++) {
@@ -827,11 +862,12 @@ function* depthSteps(E, st, ssd, parallel, fine = true, scat) {
     if (val > 0) { share[j * NS + b] = val / dep[j]; wide[j] = SIG[b]; }
   }
   if (sec) return { edges, D, N, sec };
+  const sig = NS === STANDARD.widths ? null : { sig: SIG };  // other classes of width than those of the page
   if (contam) {  // depths from the phantom surface
     const a = edges.findIndex(e => e > front - 1e-6), n = N - a;
-    return (DD[key] = { edges: edges.slice(a).map((e, i) => (i ? e - front : 0)), D: D.slice(a), N: n, share: share.slice(a * NS), wide: wide.slice(a), mat: mat.slice(a) });
+    return (DD[key] = { edges: edges.slice(a).map((e, i) => (i ? e - front : 0)), D: D.slice(a), N: n, share: share.slice(a * NS), wide: wide.slice(a), mat: mat.slice(a), ...sig });
   }
-  return (DD[key] = { edges, D, N, share, wide, mat, ...(scat && { field: { edges: field.edges, zc: field.zc, N: field.N, mat: field.mat, prof: field.prof, kerma: field.kerma } }) });
+  return (DD[key] = { edges, D, N, share, wide, mat, ...sig, ...(scat && { field: { edges: field.edges, zc: field.zc, N: field.N, mat: field.mat, prof: field.prof, kerma: field.kerma } }) });
 }
 
 function ddIndex(dd, z) {  // slab containing z (binary search on the edges)
@@ -842,9 +878,9 @@ function ddIndex(dd, z) {  // slab containing z (binary search on the edges)
   while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (e[mid] > z) hi = mid; else lo = mid; }
   return lo;
 }
-const ddReady = (E, st, ssd, parallel, fine, scat) => !!DD[JSON.stringify([E, st, ssd, parallel, fine, scat])];
+const ddReady = (E, st, ssd, parallel, fine, scat) => !!DD[ddKey(E, st, ssd, parallel, fine, scat)];
 // a result computed elsewhere (background worker) joins the cache
-const ddStore = (E, st, ssd, parallel, fine, scat, r) => (DD[JSON.stringify([E, st, ssd, parallel, fine, scat])] = r);
+const ddStore = (E, st, ssd, parallel, fine, scat, r) => (DD[ddKey(E, st, ssd, parallel, fine, scat)] = r);
 // D at depth z, linear between slab centres of the same layer
 function ddLin(dd, z) {
   const i = ddIndex(dd, z), c = j => (dd.edges[j] + dd.edges[j + 1]) / 2, q = z > c(i) ? i + 1 : i - 1;
@@ -854,7 +890,7 @@ function ddLin(dd, z) {
 
 // lateral spread: each deposit is smeared over a Gaussian of width sigma = sqrt(<x^2>) (Fermi-Eyges form).
 // widths are kept in log bins; bin 0 means sigma < 0.002 cm (no visible spread)
-const NS = 28, SMIN = 0.002, SSTEP = Math.log(30 / SMIN) / (NS - 2);
+const NS = PAR.widths, SMIN = 0.002, SSTEP = Math.log(30 / SMIN) / (NS - 2);
 const SIG = Array.from({ length: NS }, (_, b) => (b ? SMIN * Math.exp((b - 1) * SSTEP) : 0));
 const SIG2 = SIG.map(s => s * s);
 function erf(x) {  // Abramowitz-Stegun 7.1.26, |error| < 1.5e-7
@@ -864,14 +900,14 @@ function erf(x) {  // Abramowitz-Stegun 7.1.26, |error| < 1.5e-7
 }
 // dose at depth z, lateral y, for a beam of half-width h: sum over widths of the Gaussian-smeared beam profile
 function ddAtY(dd, z, y, h) {
-  const j = ddIndex(dd, z), D = dd.D[j], a = Math.abs(y), w = 5 * dd.wide[j];
+  const j = ddIndex(dd, z), D = dd.D[j], a = Math.abs(y), w = 5 * dd.wide[j], S = dd.sig ?? SIG, n = S.length;
   if (h - a > w) return D;
   if (a - h > w) return 0;
   let f = 0;
-  for (let b = 0; b < NS; b++) {
-    const p = dd.share[j * NS + b];
+  for (let b = 0; b < n; b++) {
+    const p = dd.share[j * n + b];
     if (!p) continue;
-    f += p * (b ? (erf((h + y) / (Math.SQRT2 * SIG[b])) + erf((h - y) / (Math.SQRT2 * SIG[b]))) / 2 : a <= h ? 1 : 0);
+    f += p * (b ? (erf((h + y) / (Math.SQRT2 * S[b])) + erf((h - y) / (Math.SQRT2 * S[b]))) / 2 : a <= h ? 1 : 0);
   }
   return D * f;
 }

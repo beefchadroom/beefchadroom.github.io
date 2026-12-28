@@ -114,10 +114,29 @@ dialog.pop .fig { margin: 1rem 0 .3rem; }
 #solvepop .fig { margin: 1.4rem 0 1.6rem; }
 #cmppop .figctl { flex-wrap: wrap; gap: 2px 16px; }
 .figctl { display: flex; align-items: center; gap: 16px; margin: 4px 0; font-size: 14px; }
+/* own algorithm: pencil below the bar of "Solving algorithm", sliders below its graphs, table of all parameters */
+#tunelink { position: absolute; top: 8px; right: .55rem; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; }
+.tune { margin: .6rem 0 0; font-size: 14px; }
+.tune label { display: grid; grid-template-columns: minmax(12rem, 1.2fr) minmax(8rem, 1fr) 6rem; align-items: center; gap: 0 16px; min-height: 1.7rem; }
+.tune output { white-space: nowrap; }
+.tunetime { margin: .5rem 0 0; }
+.tunestate { margin: .3rem 0 0; }
+#tunetime { position: sticky; top: -1.5rem; z-index: 1; margin: 0 -2rem; padding: .3rem 2rem .7rem; background: #fff; border-bottom: 1px solid #000; font-size: 14px; }
+#tunepop table { width: 100%; font-size: 14px; white-space: normal; }
+#tunepop table td { padding: 3px 12px 3px 0; border-top: 1px solid #e4e4e4; }
+#tunepop table .head th { padding-top: 1.1rem; text-align: left; font-weight: bold; }
+#tunepop table input { width: 4.6rem; }
+#tunepop table :is(th, td):nth-child(2) { text-align: left; white-space: nowrap; }
+#tunepop table .own td { background: #ffe2c4; }
+#ownalgo { font-weight: normal; }
+@media (max-width: 640px) {
+  .tune label { grid-template-columns: 1fr 6rem; } .tune label span { grid-column: 1 / -1; }
+  #tunepop table { font-size: 13px; } #tunepop table input { width: 3rem; } #tunepop table :is(th, td) { padding-right: 6px; }
+}
 .figctl button { min-width: 4.5em; }
-.figctl input[type=range] { appearance: none; -webkit-appearance: none; flex: 1; max-width: 24rem; height: 16px; margin: 0; background: linear-gradient(#000, #000) center / 100% 1px no-repeat; cursor: pointer; }
-.figctl input[type=range]::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: #000; border: none; }
-.figctl input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: #000; border: none; }
+:is(.figctl, .tune) input[type=range] { appearance: none; -webkit-appearance: none; flex: 1; max-width: 24rem; height: 16px; margin: 0; background: linear-gradient(#000, #000) center / 100% 1px no-repeat; cursor: pointer; }
+:is(.figctl, .tune) input[type=range]::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: #000; border: none; }
+:is(.figctl, .tune) input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: #000; border: none; }
 .clouds { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 8px; }
 .clouds > div { position: relative; }
 .clouds canvas { position: absolute; }

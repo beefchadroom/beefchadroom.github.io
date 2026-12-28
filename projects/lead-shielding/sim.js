@@ -64,19 +64,29 @@ let wants = new Map(), pending = false, guess = false;  // wanted since the last
 function get(E, st, ssd, sc) {
   const ready = q => ddReady(E, st, ssd, GEO.parallel, q, sc), stages = sc ? [false, true] : [false, true, "ultra"];
   const best = stages.findLastIndex(ready); used.add(best);  // once a finer one is there, only the coarse one is still made: the basis while dragging
-  stages.forEach((q, i) => { if (!ready(q) && (i > best || !i)) wants.set(JSON.stringify([E, st, ssd, GEO.parallel, q, sc]), i + (sc?.contam ? 0.3 : sc ? 0.5 : 0)); });
+  stages.forEach((q, i) => { if (!ready(q) && (i > best || !i) && !(ALGO && !sc && i === 1)) wants.set(JSON.stringify([E, st, ssd, GEO.parallel, q, sc]), i + (sc?.contam ? 0.3 : sc ? 0.5 : 0)); });
   for (const q of [...stages].reverse()) if (ready(q)) return depthDose(E, st, ssd, GEO.parallel, q, sc);
   return NW ? null : depthDose(E, st, ssd, GEO.parallel, false, sc);
 }
 const workers = {};  // by energy, stage and kind: { w, key: running job or null, share }
+const hooks = {};  // for a changed algorithm (tune.js): drawn() after every drawing, ran(job, ms, cold) after every calculation
+// parameters of the algorithm as text, "" for the standard one: new workers get them, and the results are kept apart from those of other algorithms
+function setAlgorithm(text) {
+  clearTimeout(timer); timer = null;
+  for (const k in workers) { workers[k].w.terminate(); delete workers[k]; }
+  ALGO = text; Object.assign(PAR, STANDARD, text ? JSON.parse(text) : null);
+  Object.assign(GRID.ultra, gridOf(PAR, "prim", "ultra")); Object.assign(GRID.fine, gridOf(PAR, "other", true)); Object.assign(GRID.coarse, gridOf(PAR, "prim", false));
+  drawSoon();
+}
 let timer = null, jobs = 0;
 function start(slot, key, share) {
-  const o = (workers[slot] ??= { w: new Worker("dd-worker.js"), key: null, share: 1 }), job = JSON.parse(key).map(v => v ?? undefined), id = ++jobs;
+  const cold = !workers[slot], o = (workers[slot] ??= { w: new Worker("dd-worker.js", { name: ALGO }), key: null, share: 1 }), job = JSON.parse(key).map(v => v ?? undefined), id = ++jobs;
   o.key = key; o.share = share;
   o.w.onmessage = ({ data }) => {
     if (data.id !== id) return;  // dropped meanwhile
     o.key = null;
     ddStore(...job, data.dd);
+    hooks.ran?.(job, data.ms, cold);
     if (dragging) basis(job, data.dd);
     drawSoon();
   };
@@ -148,7 +158,7 @@ function calibration(E) {
   const rp = refPoint(E);
   if (rp) {
     const [ssd, depth] = rp, stored = CALIB.cal[[E, ssd, depth, REF.field, REF.sad, GEO.parallel].join()];
-    if (stored) return (lastCal[E] = stored / REF.cgy);
+    if (stored && !ALGO) return (lastCal[E] = stored / REF.cgy);  // a changed algorithm calculates its own reference point
     const st = [["water", depth + 10]], id = wide(E, REF.field * 100 / (REF.sad || ssd)), dd = get(id, st, ssd, undefined), ds = get(id, st, ssd, refScat(ssd)), c = refContam(E, st, ssd, depth);
     if (dd && ds && c) {
       const h = GEO.parallel ? REF.field / 2 : REF.field / 2 * (ssd + depth) / (REF.sad || ssd);
@@ -165,7 +175,7 @@ const halfBeam = z => (GEO.parallel ? S.beam / 2 : S.beam / 2 * (GEO.ssd + z) / 
 // Dose to the local medium at depth z, lateral y (cm from the central axis) in cGy for S.MU[E] monitor units.
 // Primary photons exist only inside the beam; scattered ones also outside, depending on beam and phantom width.
 const barScat = () => ({ w: S.beam, sad: GEO.sad, H: S.phantom / 2, c: S.scatter, s: S.secondary });
-const isCoarse = () => S.electrons && (dragging || !S.Es.every(E => incident(E) === null || ddReady(incident(E), stack(), GEO.ssd, GEO.parallel, true)));
+const isCoarse = () => S.electrons && (dragging || !S.Es.every(E => incident(E) === null || ddReady(incident(E), stack(), GEO.ssd, GEO.parallel, ALGO ? "ultra" : true)));
 
 // The last computed results are kept: until the new ones are there (and while dragging) they are carried over to the new
 // layers: at the same distance from the front of the layer (build-up), close to its end at the same distance from the end (backscatter).
@@ -542,6 +552,7 @@ function draw() {
   for (const id of ["head", "contam"]) $(id).disabled = !S.spectrum || (id === "contam" && !S.electrons);  // need the head and the spectrum
   document.querySelectorAll("#energy .unit").forEach(u => (u.textContent = S.spectrum ? "MV" : "MeV"));
   dragging ? benDot() : benefitGraph();  // while dragging only the point moves
+  hooks.drawn?.();
 }
 
 function wire(bar) {
@@ -1084,5 +1095,7 @@ for (const d of document.querySelectorAll("dialog")) {
 }
 $("aboutlink").addEventListener("click", e => { e.preventDefault(); $("aboutpop").showModal(); });
 $("aboutpop").querySelector(".close").addEventListener("click", () => $("aboutpop").close());
+$("privlink").addEventListener("click", e => { e.preventDefault(); $("privpop").showModal(); });
+$("privpop").querySelector(".close").addEventListener("click", () => $("privpop").close());
 addEventListener("resize", draw);
 build();

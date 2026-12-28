@@ -4,8 +4,8 @@
 //   photons made by the electrons: bremsstrahlung, and annihilation of the positrons at rest and in flight.
 // Phi_1 is evaluated in full; the later flights by layers, 16 directions and energy levels, each group with the mean square
 // of its sideways distance, from which the share of a finite field and phantom follows.
-const PG = { fine: { min: 0.03, grow: 0.25, max: 0.5 }, coarse: { min: 0.08, grow: 0.4, max: 1 } };  // slabs, cm of water
-const PQ = 16, PR = 0.88, E_MIN = 0.03, NA1 = 48;  // directions, ratio of the photon energy levels, lowest one (MeV), first-scatter angles
+const PG = { fine: { min: PAR.photonMin, grow: PAR.photonGrow, max: PAR.photonMax }, coarse: { min: 0.08, grow: 0.4, max: 1 } };  // slabs, cm of water
+const PQ = PAR.photonDirs, PR = PAR.photonRatio, E_MIN = PAR.photonLowest, NA1 = 2 * PAR.firstAngles;  // directions, ratio of the photon energy levels, lowest one (MeV), first-scatter angles
 const PE = []; for (let e = 20; e > E_MIN; e *= PR) PE.push(e);
 const NP = PE.length;
 
@@ -58,7 +58,7 @@ function scatterTable() {
   if (PSC) return PSC;
   const x = gaussLegendre(PQ).x;
   return (PSC = PE.map(E => {
-    const s = comptonAngles(E, 40), tot = s.reduce((a, b) => a + b[2], 0), to = {}; let low = 0;
+    const s = comptonAngles(E, PAR.nextAngles), tot = s.reduce((a, b) => a + b[2], 0), to = {}; let low = 0;
     for (const [E2, ct, ds] of s) {
       const p = ds / tot;
       if (E2 <= PE[NP - 1]) { low += p * E2; continue; }
@@ -78,7 +78,7 @@ const P2 = {};
 function secondScatter(E1, mu) {
   const key = E1 + "|" + mu;
   if (P2[key]) return P2[key];
-  const s2 = comptonAngles(E1, 32), tot = s2.reduce((a, b) => a + b[2], 0), rowW = {}, rowC = {}; let lo = 0;
+  const s2 = comptonAngles(E1, Math.max(Math.round(0.8 * PAR.nextAngles), 1)), tot = s2.reduce((a, b) => a + b[2], 0), rowW = {}, rowC = {}; let lo = 0;
   for (const [E2, ct, ds] of s2) {
     const p = ds / tot;
     if (E2 <= PE[NP - 1]) { lo += p * E2; continue; }
@@ -111,7 +111,7 @@ function gammaPoints(k) {  // three-point Gauss quadrature for t^(k-1) e^-t, mea
   }
   return out;
 }
-const NFL = 8, MIX = Array.from({ length: NFL }, (_, n) => gammaPoints((n + 1) / 2));  // by number of flights 1 .. 8 (and more)
+const NFL = 8, MIX = Array.from({ length: NFL }, (_, n) => (PAR.gaussians > 1 ? gammaPoints((n + 1) / 2) : [[1, 1]]));  // by number of flights 1 .. 8 (and more)
 const smear1 = (X, h, y) => { if (X < 1e-8) return y < h ? 1 : y > h ? 0 : 0.5; const s = Math.sqrt(2 * X); return erf(h / s) * (erf((h + y) / s) + erf((h - y) / s)) / 2; };
 const smear = (n, X, h, y) => { let v = 0; for (const [s, w] of MIX[n]) v += w * smear1(X * s, h, y); return v; };
 // the same at the places PF, from tables in ln(X / h^2)
@@ -157,8 +157,9 @@ function bremTable(m, T) {
     if (k <= PE[NP - 1]) low += f; else { const [g, u] = plevel(k); num[g] += f / k * u; num[g + 1] += f / k * (1 - u); }
   }
   const W = new Float64Array(PQ * PQ), x = gaussLegendre(PQ).x;
-  // 1 / (1 + (theta E / m c^2)^2)^2: three angles of equal share
-  for (const q of [1 / 6, 1 / 2, 5 / 6]) for (let i = 0; i < PQ; i++) coneAdd(W, i * PQ, x[i], Math.cos(Math.min(Math.sqrt(q / (1 - q)) / E0, Math.PI / 2)), 1 / 3);
+  // 1 / (1 + (theta E / m c^2)^2)^2: angles of equal share
+  const na = PAR.bremAngles;
+  for (const q of Array.from({ length: na }, (_, i) => (2 * i + 1) / (2 * na))) for (let i = 0; i < PQ; i++) coneAdd(W, i * PQ, x[i], Math.cos(Math.min(Math.sqrt(q / (1 - q)) / E0, Math.PI / 2)), 1 / na);
   return (BR[key] = { num: num.map(v => v / sum), low: low / sum, W });
 }
 // annihilation in flight of a positron T: two photons, in the centre of mass back to back,
@@ -171,7 +172,7 @@ const AF = {};
 function flightTable(T) {
   const key = T.toFixed(6);
   if (AF[key]) return AF[key];
-  const g = T / ME + 1, b = Math.sqrt((g - 1) / (g + 1)), G2 = (g + 1) / 2, x = gaussLegendre(PQ).x, to = {}, n = 24; let sum = 0; const s = [];
+  const g = T / ME + 1, b = Math.sqrt((g - 1) / (g + 1)), G2 = (g + 1) / 2, x = gaussLegendre(PQ).x, to = {}, n = PAR.annihilationAngles; let sum = 0; const s = [];
   for (let i = 0; i < n; i++) {
     const c = -1 + (i + 0.5) * 2 / n, s2 = 1 - c * c, d = 1 - b * b * c * c, w = (1 + b * b + b * b * s2) / d - 2 * b ** 4 * s2 * s2 / (d * d);
     s.push([ME * G2 * (1 + b * c), (c + b) / (1 + b * c), w]); sum += w;
@@ -330,7 +331,7 @@ function* scatterSteps(E0, st, ssd, parallel, { w, sad, H, c: withC = true, s: w
   const E0 = beam[b][0], phi0 = fluence[b];
   const knScale = Object.fromEntries(mats.map(m => [m, MAT[m].compton[E0] / (NA * MAT[m].ZA * sigC(E0))]));  // table / Klein-Nishina
   const xi = new Float64Array(N), tp = new Float64Array(N + 1);
-  for (const [E1, mu, ds] of withC ? comptonAngles(E0, beam.length > 1 ? NA2 / 2 : NA2) : []) {
+  for (const [E1, mu, ds] of withC ? comptonAngles(E0, Math.max(Math.round(beam.length > 1 ? NA2 / 2 : NA2), 1)) : []) {
     yield;
     const sg = {}, sc = {}, me = {};
     if (E1 <= PE[NP - 1]) continue;
@@ -435,7 +436,7 @@ function* scatterSteps(E0, st, ssd, parallel, { w, sad, H, c: withC = true, s: w
     const A2 = new Float64Array(sz), B2 = new Float64Array(sz), C2 = new Float64Array(sz), e = yield* flight(n, en, ex, ec, A2, B2, C2);
     if (n === 2) first0 = e;
     [en, ex, ec] = [A2, B2, C2];
-    if (!(e > (fine === true ? 0.001 : 0.01) * first0)) break;
+    if (!(e > (fine === true ? PAR.seriesEnd : 0.01) * first0)) break;
   }
   // kerma on the axis and its lateral profile (energy below the lowest level stays where it is)
   const kerma = new Float64Array(N), prof = new Float64Array(N * NF), rest = new Float64Array(N), first = new Float64Array(N);
@@ -473,7 +474,7 @@ function releaseTable(T, Q) {  // per photon level: Compton electrons as shares 
   const split = t => { const a = Math.min(lev(t), NK - 2); return [a, Math.min((t - T[a + 1]) / (T[a] - T[a + 1]), 1)]; };
   const compton = PE.map(E => {
     const to = {}; let low = 0;
-    for (const [T0, w, c] of spectrum("water", E, "compton", 32)) {  // free electrons: the same in every material
+    for (const [T0, w, c] of spectrum("water", E, "compton", PAR.comptonIntervals)) {  // free electrons: the same in every material
       if (T0 <= T_MIN) { low += w * T0; continue; }
       const [a, f] = split(T0), M = Array.from({ length: Q }, (_, i) => cone(Q, i, c));
       for (const [l, v] of [[a, f], [a + 1, 1 - f]]) { const W = (to[l] ??= new Float64Array(Q * Q)); M.forEach((row, i) => row.forEach((q, j) => (W[i * Q + j] += w * v * q))); }
@@ -491,7 +492,7 @@ function releaseTable(T, Q) {  // per photon level: Compton electrons as shares 
     }
     return { to: Object.entries(to).map(([l, W]) => [+l, W]), low };
   };
-  const made = {}, of = m => (made[m] ??= PE.map(E => ({ photo: turned([["photo", E > MAT[m].B ? E - MAT[m].B : E, 1]]), pair: E > 2 * ME ? turned(spectrum(m, E, "pair", 24).map(([T0, w]) => ["pair", T0, w])) : null })));
+  const made = {}, of = m => (made[m] ??= PE.map(E => ({ photo: turned([["photo", E > MAT[m].B ? E - MAT[m].B : E, 1]]), pair: E > 2 * ME ? turned(spectrum(m, E, "pair", PAR.pairIntervals).map(([T0, w]) => ["pair", T0, w])) : null })));
   return (SE[key] = { compton, of });
 }
 function scatterElectrons(F, zc, dz, mat, T, Q, put, two) {  // [electrons, positrons]
@@ -549,8 +550,11 @@ const kermaAt = (F, z) => {
   return q < 0 || q >= F.N || F.mat[q] !== F.mat[k] ? F.kerma[k] : F.kerma[k] + (F.kerma[q] - F.kerma[k]) * (z - F.zc[k]) / (F.zc[q] - F.zc[k]);
 };
 // coefficients at the photon energies of the spectra, where the material has none of its own
-if (typeof BEAMS === "object") for (const m in MAT) for (const b of Object.values(BEAMS)) for (const E of b.head?.E ?? b.w.map(p => p[0])) {
-  const M = MAT[m];
-  M.compton[E] ??= NA * M.ZA * sigC(E) * xsAt(m, "bound", E); M.pair[E] ??= E > 2 * ME ? xsAt(m, "pair", E) : 0; M.photo[E] ??= xsAt(m, "photo", E);
-  M.mu[E] ??= M.compton[E] + M.pair[E] + M.photo[E]; M.men[E] ??= xsAt(m, "men", E);
-}
+const coefficients = E => {
+  for (const m in MAT) {
+    const M = MAT[m];
+    M.compton[E] ??= NA * M.ZA * sigC(E) * xsAt(m, "bound", E); M.pair[E] ??= E > 2 * ME ? xsAt(m, "pair", E) : 0; M.photo[E] ??= xsAt(m, "photo", E);
+    M.mu[E] ??= M.compton[E] + M.pair[E] + M.photo[E]; M.men[E] ??= xsAt(m, "men", E);
+  }
+};
+if (typeof BEAMS === "object") for (const b of Object.values(BEAMS)) for (const E of b.head?.E ?? b.w.map(p => p[0])) coefficients(E);

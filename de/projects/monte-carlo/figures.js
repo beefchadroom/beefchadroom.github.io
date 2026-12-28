@@ -408,7 +408,7 @@ figure("fig-codes", (host, title) => {
 
 // ---- text: details, pop-ups, contents ----
 document.querySelectorAll("p.vm a").forEach(a => a.addEventListener("click", e => { e.preventDefault(); const m = a.parentElement.nextElementSibling; m.hidden = !m.hidden; }));
-for (const [link, pop] of [["aboutlink", "aboutpop"], ["srclink", "srcpop"], [null, "algpop"]]) {
+for (const [link, pop] of [["aboutlink", "aboutpop"], ["srclink", "srcpop"], ["privlink", "privpop"], [null, "algpop"]]) {
   const d = $(pop), out = e => { const b = d.getBoundingClientRect(); return e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom; }; let down = false;
   if (link) $(link).addEventListener("click", e => { e.preventDefault(); d.showModal(); });
   d.querySelector(".close").addEventListener("click", () => d.close());
