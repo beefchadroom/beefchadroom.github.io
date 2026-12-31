@@ -1,0 +1,50 @@
+/* page on Green's theorem and Green's function; everything else as on the Monte Carlo page (mc.css) */
+.lead { max-width: 62rem; }
+.top { display: grid; grid-template-columns: minmax(0, 36rem) minmax(20rem, 1fr); gap: 1rem 3rem; margin: 0 5.5rem; align-items: start; user-select: none; -webkit-user-select: none; }
+.top canvas { display: block; width: 100%; height: auto; }
+.top > div { min-width: 0; }
+#stagetitle { margin: 0 5.5rem .8rem !important; }
+.sides2 { border-collapse: collapse; font-size: 1.05rem; margin: 0 0 .6rem; }
+.sides2 td { padding: 3px 1.4rem 3px 0; vertical-align: middle; white-space: nowrap; }
+.sides2 td:last-child { font-weight: bold; font-size: 1.3rem; text-align: right; min-width: 4.5rem; padding-right: 0; font-variant-numeric: tabular-nums; }
+.or, .sides2 .or { color: #c65a00; }
+#sums svg { display: block; width: 100%; max-width: 40rem; height: auto; }
+#run { margin-top: .5rem; }
+.keyline { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 6px 0 0; font-size: 13px; }
+.keyline span::before { content: ""; display: inline-block; width: 24px; height: 11px; margin-right: 6px; vertical-align: -1px; border: 1px solid #999; background: rgba(255, 122, 0, .75); }
+.keyline #minus::before { background: rgba(70, 70, 70, .5); }
+.set { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1.2rem 3rem; margin: 1.4rem 5.5rem 0; }
+.set fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.set legend { font-weight: bold; padding: 0; margin-bottom: 4px; }
+.set label { display: block; margin: 3px 0; font-size: 15px; }
+.set .slide { display: grid; grid-template-columns: 11.5rem minmax(4rem, 1fr) 3.2rem; gap: 8px; align-items: center; }
+.set .slide input[type=range] { width: 100%; }
+.set .slide .val { min-width: 0; text-align: right; }
+.set select { margin: 0 8px 6px 0; min-width: 9rem; }
+.set button { padding: 1px 8px; }
+.now { background: #000; color: #fff; }
+#ownfield label { display: flex; align-items: center; gap: 8px; }
+#ownfield input { flex: 1; min-width: 0; text-align: left; padding: 2px 6px; }
+#ownfield.bad input { outline: 2px solid #000; }
+#singular { margin: .5rem 0 0; font-size: 15px; }
+input[type=range]:disabled { opacity: .3; cursor: default; }
+.values { margin: .5rem 0 .2rem !important; font-variant-numeric: tabular-nums; }
+.figctl.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 4px 2rem; }
+.figctl.grid .slide { display: grid; grid-template-columns: 7.5rem minmax(4rem, 1fr) 3rem; }
+.figctl .slide input[type=range] { width: 9rem; }
+.figctl.grid .slide input[type=range] { width: 100%; }
+.sides { font-size: 15px; margin-top: 0 !important; }
+.sides td, .sides th { padding: 5px 10px 5px 0 !important; }
+.sides td.c { text-align: right !important; font-variant-numeric: tabular-nums; }
+.sides th.c { text-align: right !important; }
+.sides .sum td { border-top: 1px solid #000 !important; font-weight: bold; padding-bottom: 12px !important; }
+.sides .all td { color: #c65a00; }
+.fig canvas { touch-action: pan-y; height: auto; }
+#fig-string > div svg { cursor: crosshair; }
+table.small td .katex { font-size: 1.02em; }
+@media (min-width: 84rem) { .pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); } }
+@media (max-width: 62rem) { .top { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 45rem) { .top, .set, #stagetitle { margin-left: 0 !important; margin-right: 0 !important; } .set .slide { grid-template-columns: 9rem minmax(3rem, 1fr) 3rem; } .sides2 { font-size: .9rem; } .sides2 td { padding-right: .5rem; } .sides2 td:last-child { font-size: 1.1rem; min-width: 3.6rem; } }
+#forms { margin: 0 0 .5rem; font-size: 15px; }
+.flow.one { margin-top: 2.6rem; }
+@media (min-width: 62rem) { .set { grid-template-columns: repeat(2, minmax(0, 36rem)); gap: 1.2rem 3rem; } }
